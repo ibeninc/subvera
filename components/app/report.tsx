@@ -3,7 +3,7 @@
 import { useApp } from "@/components/app/AppContext";
 import { ClauseRef, KindIcon, docName, surface } from "@/components/app/ui";
 import { Logo } from "@/components/ui/Logo";
-import { formatDate, type Finding, type Project, type Review, type ReviewDetail } from "@/lib/data";
+import { formatDate, unreadableNote, type Finding, type Project, type Review, type ReviewDetail } from "@/lib/data";
 
 /*
  * The findings report, shared by the review and the archive, and the two exports. Both exports are
@@ -96,6 +96,12 @@ export function ReportPaper({ review, project }: { review: ReviewDetail; project
       <p className="mt-5 rounded-[10px] border-l-2 border-teal bg-teal-tint/40 px-4 py-3 text-[13px] leading-relaxed text-fg-muted">
         This report supports your review. It doesn&rsquo;t confirm compliance, and the responsible engineer keeps final approval.
       </p>
+
+      {review.unreadablePages.length > 0 && (
+        <p className="mt-3 rounded-[10px] border-l-2 border-missing bg-missing-bg px-4 py-3 text-[13px] leading-relaxed text-fg-muted">
+          {unreadableNote(review.unreadablePages)}
+        </p>
+      )}
 
       {SECTIONS.map(({ kind, title }) => {
         const items = review.findings.filter((f) => f.kind === kind);

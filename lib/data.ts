@@ -295,6 +295,8 @@ export type Review = {
   document: string;
   docType: string;
   standards: string[];
+  /** Pages with no readable text (scanned images). They weren't checked. */
+  unreadablePages: number[];
   status: ReviewStatus;
   /** What the job is doing while Running. */
   stage: string | null;
@@ -323,6 +325,24 @@ export const sameRevision = (a: string, b: string) => a.trim().toLowerCase() ===
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "14 Oct 2026" from an ISO timestamp, in the viewer's time zone. */
+/** [3, 7, 12, 13, 14, 15] -> "3, 7 and 12–15". */
+function pageList(pages: number[]) {
+  const runs: [number, number][] = [];
+  for (const p of [...pages].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last && p === last[1] + 1) last[1] = p;
+    else runs.push([p, p]);
+  }
+  const parts = runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`));
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+/** The warning for pages Subvera couldn't read. Worded the same as the PDF report (exports.unreadable_note). */
+export function unreadableNote(pages: number[]) {
+  if (pages.length === 1) return `Subvera couldn’t read the text on page ${pages[0]}, so it wasn’t checked. Check it yourself before relying on a missing information finding.`;
+  return `Subvera couldn’t read the text on pages ${pageList(pages)}, so they weren’t checked. Check them yourself before relying on a missing information finding.`;
+}
+
 export function formatDate(iso: string | null | undefined) {
   if (!iso) return "";
   const d = new Date(iso);

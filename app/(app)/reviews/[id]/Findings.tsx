@@ -11,6 +11,7 @@ import {
   formatDate,
   progressSteps,
   undecided,
+  unreadableNote,
   type CommentSheetChoice as CommentSheetChoiceValue,
   type Finding,
   type FindingKind,
@@ -264,6 +265,12 @@ function Results({ review }: { review: ReviewDetail }) {
               <p className="rounded-[10px] border-l-2 border-teal bg-teal-tint/40 px-4 py-3 text-[13.5px] leading-relaxed text-fg-muted">
                 Archived on {formatDate(review.archivedAt)}. The report is read-only. Reopen the review to change notes, comment sheet choices or
                 the reviewer.
+              </p>
+            )}
+
+            {review.unreadablePages.length > 0 && (
+              <p className="rounded-[10px] border-l-2 border-missing bg-missing-bg px-4 py-3 text-[13.5px] leading-relaxed text-fg-muted">
+                {unreadableNote(review.unreadablePages)}
               </p>
             )}
 
