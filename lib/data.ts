@@ -275,7 +275,11 @@ export type CommentSheetChoice = "include" | "exclude";
 export const undecided = (findings: Finding[]) => findings.filter((f) => f.kind !== "compliant" && !f.commentSheet);
 
 /** The findings that go into the comment sheet. Reviews archived before decisions existed keep every issue. */
-export const inCommentSheet = (findings: Finding[]) => findings.filter((f) => f.kind !== "compliant" && f.commentSheet !== "exclude");
+/** The comment sheet rows in the exported order: non-compliant first, then missing information. */
+export const inCommentSheet = (findings: Finding[]) =>
+  findings
+    .filter((f) => f.kind !== "compliant" && f.commentSheet !== "exclude")
+    .sort((a, b) => Number(a.kind !== "non-compliant") - Number(b.kind !== "non-compliant"));
 
 export type ActivityKind =
   | "Review started"

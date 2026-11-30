@@ -74,7 +74,8 @@ type Ctx = {
   includeRemaining: (reviewId: number) => Promise<boolean>;
   archiveReview: (id: number) => Promise<boolean>;
   reopenReview: (id: number) => Promise<boolean>;
-  exportCommentSheet: (review: Review) => Promise<boolean>;
+  /** The comment sheet as Excel (the client's template) or CSV. Same rows either way. */
+  exportCommentSheet: (review: Review, format?: "xlsx" | "csv") => Promise<boolean>;
   downloadReport: (review: Review) => Promise<boolean>;
 
   signOut: () => void;
@@ -317,9 +318,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       archiveReview: (id) => reviewAction(id, "/archive", "POST"),
       reopenReview: (id) => reviewAction(id, "/reopen", "POST"),
       // Each export is recorded on the server, so reload the review to pick up its history.
-      exportCommentSheet: (r) =>
+      exportCommentSheet: (r, format = "xlsx") =>
         act(async () => {
-          await download(`/reviews/${r.id}/comment-sheet.csv`, `Comment sheet, ${docName(r.document)}.csv`);
+          await download(`/reviews/${r.id}/comment-sheet.${format}`, `Comment sheet, ${docName(r.document)}.${format}`);
           await loadReview(r.id);
         }),
       downloadReport: (r) =>

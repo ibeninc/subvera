@@ -577,7 +577,7 @@ function FindingPanel({ review, finding, readOnly, onClose }: { review: ReviewDe
 
           <label className="mt-5 block text-[13px]">
               <span className="font-semibold">Note (optional)</span>
-              <span className="mt-0.5 block text-fg-subtle">Context for whoever reads the review. Included findings carry it into the comment sheet.</span>
+              <span className="mt-0.5 block text-fg-subtle">For the review record. Notes aren’t added to the comment sheet.</span>
               {readOnly ? (
                 <p className="mt-2 rounded-[8px] bg-mist px-3 py-2.5 text-[14px] leading-relaxed text-fg-muted">{finding.comment || "No note."}</p>
               ) : (

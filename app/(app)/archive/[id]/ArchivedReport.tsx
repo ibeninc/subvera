@@ -103,6 +103,13 @@ function Report({ review }: { review: ReviewDetail }) {
                 <button type="button" onClick={actions.commentSheet} className={appButton("outline", "mt-3 h-9 w-full px-3.5")}>
                   <FileSpreadsheet size={14} /> Download comment sheet
                 </button>
+                <button
+                  type="button"
+                  onClick={actions.commentSheetCsv}
+                  className="mt-2 w-full text-center text-[12.5px] text-fg-subtle underline-offset-4 hover:text-navy hover:underline"
+                >
+                  Download as CSV
+                </button>
               </div>
             </section>
 

@@ -71,6 +71,9 @@ function Archived({ review }: { review: ReviewDetail }) {
         <Link href={`/archive/${review.id}`} className={appButton("outline", "h-10 px-4")}>
           View archived review
         </Link>
+        <button type="button" onClick={actions.commentSheetCsv} className={appButton("ghost", "h-10 px-3")}>
+          Download as CSV
+        </button>
       </div>
 
       {included.length > 0 && (
