@@ -431,7 +431,7 @@ function ReportScreen({ m }: { m: M }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] font-medium">{name.replace(/^Findings report, /, "")}</span>
                   <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-fg-subtle">
-                    {when} <Avatar id={who} size={18} />
+                    {when} <Avatar person={{ initials: who }} size={18} />
                   </span>
                 </span>
               </motion.li>

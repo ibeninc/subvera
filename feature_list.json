@@ -1,11 +1,11 @@
 {
   "project": "subvera",
-  "last_updated": "2026-10-19",
+  "last_updated": "2026-11-17",
   "rules": {
     "single_active_feature": true,
     "passing_requires_evidence": true,
     "do_not_skip_verification": true,
-    "verify_against": "npm run dev at http://localhost:3000, desktop width and 390px phone width. State resets on reload, so run each feature's steps from a fresh load."
+    "verify_against": "npm run dev (any free port) with NEXT_PUBLIC_API_URL pointing at the backend, run from python_projects/subvera with scripts/run_with_fake_ai.py (FRONTEND_ORIGIN set to this app's URL). Desktop width and 390px phone width."
   },
   "status_legend": {
     "not_started": "Work has not begun.",
@@ -110,7 +110,7 @@
         "From /reviews, use Sign out in the sidebar and verify it returns to /sign-in."
       ],
       "evidence": [],
-      "notes": "Front end only. Real auth is auth-002."
+      "notes": "Front end only. Real auth is auth-002. Superseded by backend-001 (2026-11-10): the app now uses the backend, so steps that mention sample reviews (r-104, r-103, r-102), the pre-filled wizard or the simulated run no longer apply. Rewrite this feature's verification steps against the backend before verifying it. Real sign-in is auth-002."
     },
     {
       "id": "reviews-001",
@@ -127,7 +127,7 @@
         "Click a review and verify it opens /reviews/<id>."
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "Superseded by backend-001 (2026-11-10): the app now uses the backend, so steps that mention sample reviews (r-104, r-103, r-102), the pre-filled wizard or the simulated run no longer apply. Rewrite this feature's verification steps against the backend before verifying it."
     },
     {
       "id": "reviews-002",
@@ -145,7 +145,7 @@
         "Go back to /reviews/new, reach the last step and verify the same file now shows 'Already reviewed' with a link to the existing review."
       ],
       "evidence": [],
-      "notes": "Draft and ids live in AppContext, so this must be run in one page session without reloading."
+      "notes": "Draft and ids live in AppContext, so this must be run in one page session without reloading. Superseded by backend-001 (2026-11-10): the app now uses the backend, so steps that mention sample reviews (r-104, r-103, r-102), the pre-filled wizard or the simulated run no longer apply. Rewrite this feature's verification steps against the backend before verifying it."
     },
     {
       "id": "reviews-003",
@@ -161,7 +161,7 @@
         "Start another review and click 'Cancel review'; verify it returns to /reviews and the review is not listed."
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "Superseded by backend-001 (2026-11-10): the app now uses the backend, so steps that mention sample reviews (r-104, r-103, r-102), the pre-filled wizard or the simulated run no longer apply. Rewrite this feature's verification steps against the backend before verifying it. The simulated run itself is gone: progress now follows the backend job (see backend-001)."
     },
     {
       "id": "reviews-004",
@@ -181,7 +181,7 @@
         "Archive the review, confirm in the dialog, and verify the browser lands on /archive/r-104 with the toast 'Review archived'."
       ],
       "evidence": [],
-      "notes": "The PDF export calls window.print(), which opens a native dialog that blocks browser automation. Check it by hand or skip it and record that."
+      "notes": "The PDF export calls window.print(), which opens a native dialog that blocks browser automation. Check it by hand or skip it and record that. Superseded by backend-001 (2026-11-10): the app now uses the backend, so steps that mention sample reviews (r-104, r-103, r-102), the pre-filled wizard or the simulated run no longer apply. Rewrite this feature's verification steps against the backend before verifying it."
     },
     {
       "id": "archive-001",
@@ -198,7 +198,7 @@
         "Reopen r-102, confirm, and verify it lands on /reviews/r-102 with the toast 'Review reopened'."
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "Superseded by backend-001 (2026-11-10): the app now uses the backend, so steps that mention sample reviews (r-104, r-103, r-102), the pre-filled wizard or the simulated run no longer apply. Rewrite this feature's verification steps against the backend before verifying it."
     },
     {
       "id": "team-001",
@@ -214,7 +214,7 @@
         "Verify reviews they ran still show their name in the archive."
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "Superseded by backend-001 (2026-11-10): the app now uses the backend, so steps that mention sample reviews (r-104, r-103, r-102), the pre-filled wizard or the simulated run no longer apply. Rewrite this feature's verification steps against the backend before verifying it."
     },
     {
       "id": "team-002",
@@ -229,7 +229,7 @@
         "Open /reviews/new, go to the last step and verify the standards match the new defaults."
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "Superseded by backend-001 (2026-11-10): the app now uses the backend, so steps that mention sample reviews (r-104, r-103, r-102), the pre-filled wizard or the simulated run no longer apply. Rewrite this feature's verification steps against the backend before verifying it."
     },
     {
       "id": "shell-001",
@@ -245,29 +245,65 @@
         "Verify /dashboard, /documents and /reports redirect to /reviews, /reviews and /archive."
       ],
       "evidence": [],
-      "notes": ""
+      "notes": "Superseded by backend-001 (2026-11-10): the app now uses the backend, so steps that mention sample reviews (r-104, r-103, r-102), the pre-filled wizard or the simulated run no longer apply. Rewrite this feature's verification steps against the backend before verifying it."
     },
     {
       "id": "auth-002",
       "priority": 21,
       "area": "backend",
       "title": "Real authentication",
-      "user_visible_behavior": "Sign-in checks credentials and app routes are only reachable when signed in.",
-      "status": "not_started",
-      "verification": [],
-      "evidence": [],
-      "notes": "Listed under 'Not wired up yet' in README. Needs a product decision on the auth provider before it can be specified; write verification steps then. Read node_modules/next/dist/docs/01-app/02-guides/authentication-with-cache-components.md first."
+      "user_visible_behavior": "Sign-in checks email, password and an authenticator code against the backend. App routes need a valid token: without one, or after sign-out, they go to /sign-in.",
+      "status": "passing",
+      "verification": [
+        "Open /reviews without signing in: the browser goes to /sign-in.",
+        "Sign in with a seeded user and a wrong code: the form shows 'The email, password or code is incorrect.' and stays on /sign-in.",
+        "Sign in with the current code (flask otp <email>): the browser goes to /reviews and the sidebar shows the user's name and job title.",
+        "Reload an app page: still signed in (Keep me signed in ticked).",
+        "Use Sign out in the sidebar, then open /archive: the browser goes to /sign-in."
+      ],
+      "evidence": [
+        "2026-11-10: /reviews redirected to /sign-in in a fresh tab.",
+        "2026-11-10: wrong code 000000 showed 'The email, password or code is incorrect.'; the right code landed on /reviews with 'Alex Bennett, Lead engineer' in the sidebar.",
+        "2026-11-10: full page load of /reviews/new kept the session.",
+        "2026-11-10: Sign out then /archive went to /sign-in."
+      ],
+      "notes": "Session 003. Token in localStorage (Keep me signed in) or sessionStorage. The SSO button was removed: there's no SSO. GIF frames were recorded but not exported (exporting saves to Downloads; ask first)."
     },
     {
       "id": "backend-001",
       "priority": 22,
       "area": "backend",
       "title": "Persist reviews, uploads and the review job",
-      "user_visible_behavior": "Uploaded documents, reviews and findings survive a reload and come from a real review job instead of the sample result set.",
-      "status": "not_started",
-      "verification": [],
-      "evidence": [],
-      "notes": "Listed under 'Not wired up yet' in README. Replaces the in-memory state in components/app/AppContext.tsx. Needs backend and API design first; split into smaller features before starting."
+      "user_visible_behavior": "Reviews, uploads, findings, comments, exports, archiving, members and project settings come from and are saved to the backend. The wizard uses the backend's controlled metadata; a review runs as a real backend job and the screen follows it until it completes or fails.",
+      "status": "passing",
+      "verification": [
+        "New review: the category and type selects list the backend's document types; choosing Premise switches the type to Umbilical Design Premise.",
+        "Umbilical and project scope steps show only that document type's options (no ALL_* options); Continue stays disabled until each required group has a pick.",
+        "Standards come from the backend with the project's defaults ticked; attach a PDF and start: the browser goes to /reviews/<id> and the sidebar count goes up.",
+        "The progress screen shows the backend's stage; when the job finishes, 'Review complete' appears and the findings and counts load.",
+        "Add a comment to a finding and save: 'Comment saved'. The comment is in the backend database.",
+        "Export the comment sheet and the PDF report: both download with the server's file names; 'Comment sheet' then says 'Exported today'.",
+        "Finish and archive: the review moves to the archive and the archived report shows the server's history.",
+        "Start a review of a file named 'fail…' (fake provider): the progress screen, then 'Subvera couldn’t complete this review' with the provider's message; the list shows a red Failed pill.",
+        "Settings: untick a default standard and save: 'Settings saved', and the backend has the new defaults.",
+        "Members lists the project's members and former members from the backend.",
+        "Check the failed screen, the archived findings, the reviews list, sign-in and the wizard at 390px: no sideways page scroll."
+      ],
+      "evidence": [
+        "2026-11-10: wizard listed 11 categories from the workbooks; Premise -> Umbilical Design Premise; scope steps showed workbook options only; Next stayed disabled until Static + Steel Tubes and Umbilical Design were picked.",
+        "2026-11-10: standards API 17E and API 17L1 ticked from project defaults; Start review went to /reviews/1, sidebar Reviews 0 -> 1.",
+        "2026-11-10: 'Review complete' toast from polling; results 2 non-compliant, 2 missing, 3 compliant.",
+        "2026-11-10: comment saved (toast) and present in the backend DB finding table.",
+        "2026-11-10: downloads intercepted in the page (not saved to disk): 'Comment sheet, Umbilical Design Premise Rev A.csv' (text/csv, header matches) and 'Subvera report, Umbilical Design Premise Rev A.pdf' (%PDF); details showed 'Exported today'.",
+        "2026-11-10: archive went to /archive/1 with history 'Archived, Today, by Alex Bennett' and 'PDF report downloaded'.",
+        "2026-11-10: 'fail Design Premise Rev A.pdf' showed 'Checking against API 17E, API 17L1, Step 2 of 3', then the failed screen with 'The AI service is busy...'; list showed Failed pill and 'No findings'.",
+        "2026-11-10: settings save toast; backend project.standards = [\"API 17E\"]. Audit table had Signed in, Review started, Comment sheet exported, PDF report downloaded, Archived, Project updated.",
+        "2026-11-10: members showed Alex Bennett (you), Jordan Kerr, Riley Moss; former: Sam Ortiz.",
+        "2026-11-10: 390px frames: failed screen, archived findings, reviews list, sign-in, wizard step 1 had no sideways scroll; the reviews filter tabs scroll inside their own container.",
+        "2026-11-10: fixed after the first run and re-checked: failed reviews in the list summary ('One couldn’t be completed and needs starting again.'); the wizard now remounts at step one after a review starts (Next keeps the hidden route mounted), confirmed by a start-and-return cycle.",
+        "2026-11-10: SMOKE_PORT=3150 ./init.sh passed (lint, typecheck, build, 13 smoke checks) after one retry for the Next.js security notice."
+      ],
+      "notes": "Session 003, with the backend's scripts/run_with_fake_ai.py (fake findings, no AI cost). Not exercised: the project switcher (one project in the run), removing a member, handing a review over, reopening an archived review, uploads near 100 MB, a real AI provider."
     },
     {
       "id": "landing-002",
@@ -279,6 +315,111 @@
       "verification": [],
       "evidence": [],
       "notes": "Listed under 'Not wired up yet' in README. Needs a destination (email, CRM) decided first."
+    },
+    {
+      "id": "deploy-001",
+      "priority": 24,
+      "area": "operations",
+      "title": "Deployable to Cloudflare Workers",
+      "user_visible_behavior": "`npm run preview` serves the production build in the Workers runtime and `npm run deploy` deploys it as the subvera-web Worker; every route works there against the backend.",
+      "status": "in_progress",
+      "verification": [
+        "npm run verify passes.",
+        "opennextjs-cloudflare build + populateCache local + wrangler dev: every route returns the same status as the smoke test, no Worker errors in the log.",
+        "Browser against the Workers preview and a backend: two-step sign-in, reviews list, a review page and the Tagging page load with no console errors.",
+        "Deployed: the same browser check on the workers.dev URL."
+      ],
+      "evidence": [
+        "2026-11-12: npm run verify passed after the change (lint, typecheck, build, smoke).",
+        "2026-11-12: with cacheComponents on, every server-rendered page returned 500 in wrangler dev ('Worker's code had hung'), with and without the enable_nodejs_global_timers flag and the static-assets cache. Known upstream (opennextjs-cloudflare #1450, #1464). With it off: /, /sign-in, /reviews, /admin/tagging, /members, /archive, /settings, /reviews/new, /reviews/abc, /archive/abc 200; /dashboard 307 -> /reviews; /nope 404; no errors in the Worker log.",
+        "2026-11-12: Chrome on http://localhost:8787 (Workers preview built with NEXT_PUBLIC_API_URL=http://127.0.0.1:8011) -> backend under gunicorn with scratch SQLite: signed in with password then code, reviews list loaded, /reviews/1 showed the failed-review screen, /admin/tagging showed release 1 (32 types, 477 values); no console errors.",
+        "2026-11-12: deployed with `NEXT_PUBLIC_API_URL=http://localhost:5000 npm run deploy` to https://subvera-web.subvera.workers.dev (version d3fffcd0, 1.3 MB gzip, startup 19 ms). The new workers.dev certificate took ~140 s. curl: /, /sign-in, /reviews, /admin/tagging, /reviews/abc 200; /dashboard 307 -> /reviews; /nope 404. The backend (localhost:5000) returns Access-Control-Allow-Origin for the deployed origin. Sign-in in a browser not run by the agent; the backend is not hosted yet, so the deployed build points at localhost:5000.",
+        "2026-11-14: redeployed with NEXT_PUBLIC_API_URL=https://lionfish-app-as748.ondigitalocean.app (version 5c94482a). The served JS contains the new URL and no localhost:5000. Chrome: sign-in with a made-up email showed the API's 'The email or password is incorrect.', no console errors."
+      ],
+      "notes": "Live at https://subvera-web.subvera.workers.dev against the API on DigitalOcean App Platform. Remaining: a real sign-in and review on production (owner). Cache Components is off (see README)."
+    },
+    {
+      "id": "reviews-005",
+      "priority": 30,
+      "area": "reviews",
+      "title": "Wizard shows only the steps the document type needs (GSC feedback)",
+      "user_visible_behavior": "The stepper starts as Document, Standards and upload, Review. After the type is picked, only the scope steps with something to choose appear (Umbilical scope, Project phase, Analysis scope, Termination and ancillary scope, Installation scope), and each shows only the groups with options. 'Project scope' is now 'Project phase'.",
+      "status": "passing",
+      "verification": [
+        "Pick Calculation > Tube Wall Thickness Calculation: the stepper shows Document, Standards and upload, Review.",
+        "Pick Datasheet > Umbilical Datasheet: Umbilical scope appears and shows only Umbilical components.",
+        "Pick Design Report > Umbilical Analysis Design Report: Umbilical scope and Analysis scope appear between Document and Standards and upload.",
+        "Pick a type with project phase options: the step is called Project phase.",
+        "npm run verify passes."
+      ],
+      "evidence": [
+        "2026-11-17: built front end on :3055 against the scratch backend (fake AI, scratch SQLite) in Chrome. Tube Wall Thickness Calculation: stepper 'Document / Standards and upload / Review', button 'Next: standards and upload' (01).",
+        "2026-11-17: Umbilical Datasheet: 'Umbilical scope' added; the screen shows only 'Umbilical components' (Steel Tubes, Thermoplastic Hoses, Electrical Cables (LV), Electrical Cables (MV), Fibre Optic Cables) (02).",
+        "2026-11-17: Umbilical Analysis Design Report is listed under Design Report; stepper 'Document / Umbilical scope / Analysis scope / Standards and upload / Review' (03).",
+        "2026-11-17: Ancillary Test Procedure: six steps, 'Project phase' step with Ancillary Qualification and Ancillary FAT; the long 'Termination and ancillary scope' label wraps cleanly (04).",
+        "2026-11-17: SMOKE_PORT=3150 npm run verify passed. Screenshots: docs/client-feedback/gsc-v1-evidence in the backend repo."
+      ],
+      "notes": "Steps come from scopeStepsFor() in lib/data.ts, which reads the options the backend sends. Where Termination/ancillary and Installation steps sit is our choice; the client's examples didn't cover them."
+    },
+    {
+      "id": "reviews-006",
+      "priority": 31,
+      "area": "reviews",
+      "title": "Findings: comment sheet decisions, notes, finish and archive at the bottom (GSC feedback)",
+      "user_visible_behavior": "The PDF report and Comment sheet buttons and the Reviewed by / Review date / Comment sheet box are gone; the reviewer is a small control under the title. Each non-compliant or missing finding has Include / Exclude ('Needs a decision' until picked) and every finding has an optional note. Excluded rows are greyed and struck through with 'Not in comment sheet'. A 'To review' filter, an 'x of y reviewed' bar, 'Include all remaining (n)' and Finish and archive at the bottom, live only once everything is decided. Finish and archive opens a Review archived page with Download comment sheet and View archived review.",
+      "status": "passing",
+      "verification": [
+        "Open a complete review: no export buttons or details box; the table has Comment sheet and Note (optional) columns.",
+        "Exclude one finding and add a note; include another: the row styling, toast and counts update.",
+        "Use To review, then Include all remaining: Finish and archive becomes live with 'Ready: n findings go into the comment sheet'.",
+        "Finish and archive: the Review archived page lists the included findings; the CSV has only those.",
+        "View archived review: the excluded finding shows 'Not in comment sheet' and its note.",
+        "Reopen: decisions are kept and editable.",
+        "At 390px there's no horizontal scroll."
+      ],
+      "evidence": [
+        "2026-11-17: review 1 (PREMISE_UMB, fake AI: 2 non-compliant, 2 missing, 4 compliant). Excluded 'Operating temperature range', note 'Waived on a previous project' (toast 'Note saved'), included 'Design life': '2 of 4 reviewed, 1 included · 1 excluded', '2 findings still need a decision', Finish disabled (05).",
+        "2026-11-17: To review showed the 2 left; Include all remaining (2) -> toast 'Included 2 findings', 'Ready: 3 findings go into the comment sheet', Finish live (06).",
+        "2026-11-17: Finish and archive -> /reviews/1/archived: '3 findings are in the comment sheet. 1 finding was left out...', 3 rows, 'Archived 17 Nov 2026 by Alex Bennett' (07). Comment sheet CSV over the API: 3 rows, no 'Operating temperature range'.",
+        "2026-11-17: View archived review: 'Not in comment sheet' tag and 'Note: Waived on a previous project' in the report (08, 09). Reopen: back on /reviews/1, decisions kept and editable.",
+        "2026-11-17: 390px frame (window couldn't be resized; same-origin iframe): scrollWidth 390, rows stack with the toggle and note under each finding (12).",
+        "2026-11-17: fixed during the run: the progress line wrapped at 200px (now one line, 05); the archived page had two comment sheet buttons (header one removed)."
+      ],
+      "notes": "Hand-over stays, as a 'Reviewer' select under the title, because the box the client wanted removed was the only place to hand a review over. Notes reuse Finding.comment. Download was checked with curl rather than clicked, so nothing went to the owner's Downloads folder."
+    },
+    {
+      "id": "archive-002",
+      "priority": 32,
+      "area": "archive",
+      "title": "Archived reviews list and report (GSC feedback)",
+      "user_visible_behavior": "Archive page title 'Archived reviews'; columns Document, Results, Archived by, Archived (the Reviewed column is gone); filter 'Archived by me'. The archived review shows who archived it and a Comment sheet panel (included and excluded counts, download).",
+      "status": "passing",
+      "verification": [
+        "Open /archive after archiving: title, columns and filter as described.",
+        "Open the archived review: 'archived ... by <name>' and the Comment sheet panel."
+      ],
+      "evidence": [
+        "2026-11-17: /archive showed 'Archived reviews', columns Document / Results / Archived by / Archived, 'Archived by me 1', row archived by Alex (10).",
+        "2026-11-17: /archive/1 summary '... archived on 17 Nov 2026 by Alex Bennett.'; Comment sheet panel '3 findings included, 1 excluded' (08)."
+      ],
+      "notes": "Needs the backend's archivedBy (result-003). Reviews archived before that existed get it from their 'Archived' audit event when upgrade-db runs."
+    },
+    {
+      "id": "team-003",
+      "priority": 33,
+      "area": "team",
+      "title": "Project number in project settings (GSC feedback)",
+      "user_visible_behavior": "Project settings has an optional Project number next to the project name. It appears on the findings report and the PDF.",
+      "status": "passing",
+      "verification": [
+        "Enter a number and save, reload: it's still there.",
+        "The archived report header and the PDF show it."
+      ],
+      "evidence": [
+        "2026-11-17: typed P-1043, Save changes, reloaded /settings: 'P-1043' (11).",
+        "2026-11-17: PDF report line 'Sample Project A (P-1043) | Umbilical Design Premise | API 17E' (13-pdf-report.pdf, read with the Read tool)."
+      ],
+      "notes": "Using the name and number for licence or document control waits on the client's answers (see the backend's docs/client-feedback/gsc-v1.md)."
     }
   ]
 }

@@ -1,27 +1,30 @@
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
-import { SAMPLE_TODAY, counts, findPerson, type FindingKind, type MemberId, type Review } from "@/lib/data";
+import { formatDate, type FindingKind, type Person as PersonT, type Review } from "@/lib/data";
 
 /* Shared building blocks for the app screens, matching the hero dashboard. */
 
 const avatarTones = ["bg-[#DCE7F3] text-navy", "bg-[#E0F2EF] text-teal-dark", "bg-[#FBE9D7] text-[#92570B]", "bg-[#ECE7F6] text-[#5B3E96]", "bg-[#E7EEF0] text-[#2F5560]"];
 
 /** A steady tone per person, so the same engineer always gets the same colour. */
-function toneFor(id: MemberId) {
+function toneFor(key: string) {
   let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return avatarTones[h % avatarTones.length];
 }
 
-export function Avatar({ id, size = 22 }: { id: MemberId; size?: number }) {
-  const m = findPerson(id);
+/**
+ * Initials in a coloured circle. In the app, look the person up with findPerson() from useApp(); the
+ * marketing demo passes initials only.
+ */
+export function Avatar({ person, size = 22 }: { person?: Pick<PersonT, "initials"> & Partial<PersonT>; size?: number }) {
   return (
     <span
-      title={m?.name}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold ${toneFor(id)}`}
+      title={person?.name}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold ${toneFor(person?.email ?? person?.initials ?? "?")}`}
       style={{ width: size, height: size, fontSize: Math.round(size * 0.43) }}
     >
-      {id}
+      {person?.initials ?? "?"}
     </span>
   );
 }
@@ -68,8 +71,8 @@ export function KindText({ kind, short }: { kind: FindingKind; short?: boolean }
 }
 
 /** The three result counts as a proportional bar with icons under it. */
-export function ResultsSummary({ r }: { r: Pick<Review, "findings" | "compliantTotal"> }) {
-  const c = counts(r);
+export function ResultsSummary({ r }: { r: Pick<Review, "counts"> }) {
+  const c = { nonCompliant: r.counts["non-compliant"], missing: r.counts.missing, compliant: r.counts.compliant };
   return (
     <span className="flex flex-col gap-2">
       <span className="flex h-1.5 max-w-[180px] gap-[2px] overflow-hidden rounded-full" aria-hidden>
@@ -111,23 +114,23 @@ export function ClauseRef({ standard, clause }: { standard: string; clause: stri
 }
 
 /** Avatar with a first name beside it. */
-export function Person({ id, full }: { id?: MemberId; full?: boolean }) {
-  const m = findPerson(id);
-  if (!id || !m) return <span className="text-fg-subtle">Unknown</span>;
+export function Person({ person, full }: { person?: PersonT; full?: boolean }) {
+  if (!person) return <span className="text-fg-subtle">Unknown</span>;
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
-      <Avatar id={id} size={22} />
-      <span className="truncate text-fg-muted">{full ? m.name : m.name.split(" ")[0]}</span>
+      <Avatar person={person} size={22} />
+      <span className="truncate text-fg-muted">{full ? person.name : person.name.split(" ")[0]}</span>
     </span>
   );
 }
 
 /** Small status pill with a dot; `pulse` for work that's still happening. */
-export function StatusPill({ tone, children, pulse }: { tone: "blue" | "teal" | "neutral"; children: ReactNode; pulse?: boolean }) {
+export function StatusPill({ tone, children, pulse }: { tone: "blue" | "teal" | "neutral" | "red"; children: ReactNode; pulse?: boolean }) {
   const t = {
     blue: ["bg-[#EEF3FF] text-[#1D4ED8]", "bg-[#1D4ED8]"],
     teal: ["bg-met-bg text-teal-dark", "bg-teal-dark"],
     neutral: ["bg-navy/[0.05] text-fg-muted", "bg-fg-subtle"],
+    red: ["bg-high-fg/10 text-high-fg", "bg-high-fg"],
   }[tone];
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[12px] font-medium whitespace-nowrap ${t[0]}`}>
@@ -137,15 +140,17 @@ export function StatusPill({ tone, children, pulse }: { tone: "blue" | "teal" | 
   );
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "Today" for the sample data's current day, otherwise "9 Oct". The year shows only when it differs. */
-export function shortDate(value: string) {
-  const m = /^(\d{1,2}) (\w{3}) (\d{4})$/.exec(value);
-  if (!m) return value;
-  const today = new Date(SAMPLE_TODAY);
-  if (Date.UTC(+m[3], MONTHS.indexOf(m[2]), +m[1]) === SAMPLE_TODAY) return "Today";
-  return +m[3] === today.getUTCFullYear() ? `${+m[1]} ${m[2]}` : value;
+/**
+ * "Today", or "9 Oct" this year, or "9 Oct 2025" otherwise, from an ISO timestamp. It reads the clock,
+ * which is fine here: review data is fetched in the browser, so it never renders on the server.
+ */
+export function shortDate(iso: string | null | undefined) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return "Today";
+  const full = formatDate(iso);
+  return d.getFullYear() === now.getFullYear() ? full.replace(/ \d{4}$/, "") : full;
 }
 
 /** Drops the file extension for display; the full name stays in the title attribute. */

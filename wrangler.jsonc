@@ -1,0 +1,18 @@
+// Cloudflare Workers config for the Subvera front end, built with the OpenNext adapter.
+// Build and preview locally with `npm run preview`; deploy with `npm run deploy`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "subvera-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "enable_nodejs_global_timers", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    // Lets the Worker call itself, which OpenNext uses for caching and revalidation.
+    { "binding": "WORKER_SELF_REFERENCE", "service": "subvera-web" }
+  ],
+  "observability": { "enabled": true }
+}

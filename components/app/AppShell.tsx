@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Archive, Check, ChevronsUpDown, ListChecks, LogOut, Menu, Settings, Users, X } from "lucide-react";
+import { Archive, Check, ChevronsUpDown, ListChecks, LogOut, Menu, Settings, Tags, Users, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Avatar } from "@/components/app/ui";
 import { useApp } from "@/components/app/AppContext";
-import { ME, findPerson } from "@/lib/data";
 import { Badge, Logo } from "@/components/ui/Logo";
 
 function NavLink({
@@ -49,7 +48,6 @@ function NavLink({
  * so the rest of the shell still prerenders on dynamic routes like /reviews/[id].
  * The fallback renders the same links without the active highlight.
  */
-const me = findPerson(ME)!;
 
 /** The project name at the top of the sidebar; opens a list of the engineer's projects. */
 function ProjectSwitcher({ onNavigate }: { onNavigate?: () => void }) {
@@ -124,7 +122,7 @@ function ProjectSwitcher({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function Sidebar({ pathname = "", onNavigate, brand }: { pathname?: string; onNavigate?: () => void; brand?: boolean }) {
-  const { reviews } = useApp();
+  const { reviews, me, signOut } = useApp();
   const is = (p: string) => pathname === p || pathname.startsWith(p + "/");
   const archived = reviews.filter((r) => r.status === "Archived").length;
 
@@ -158,22 +156,32 @@ function Sidebar({ pathname = "", onNavigate, brand }: { pathname?: string; onNa
         </div>
       </div>
 
+      {me.superadmin && (
+        <div>
+          <p className="px-2.5 pb-2 text-[12.5px] text-fg-subtle">Subvera admin</p>
+          <div className="flex flex-col gap-0.5">
+            <NavLink href="/admin/tagging" icon={Tags} label="Tagging" active={is("/admin/tagging")} onNavigate={onNavigate} />
+          </div>
+        </div>
+      )}
+
       <div className="mt-auto flex flex-col gap-3">
         <p className="px-2.5 text-[12px] leading-[1.5] text-fg-subtle">Subvera flags issues for your engineers to judge. It doesn&rsquo;t certify compliance.</p>
         <div className="flex items-center gap-2.5 border-t border-navy/[0.07] px-1.5 pt-3">
-          <Avatar id={me.id} size={28} />
+          <Avatar person={me} size={28} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] leading-tight font-medium">{me.name}</span>
-            <span className="block truncate text-[11px] leading-tight text-fg-subtle">{me.role}</span>
+            <span className="block truncate text-[11px] leading-tight text-fg-subtle">{me.jobTitle}</span>
           </span>
-          <Link
-            href="/sign-in"
+          <button
+            type="button"
+            onClick={signOut}
             aria-label="Sign out"
             title="Sign out"
             className="flex size-8 items-center justify-center rounded-[8px] text-fg-subtle transition-colors hover:bg-navy/[0.05] hover:text-navy"
           >
             <LogOut size={15} />
-          </Link>
+          </button>
         </div>
       </div>
     </nav>

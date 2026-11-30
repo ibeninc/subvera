@@ -10,8 +10,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # Subvera: agent guide
 
-Subvera is a Next.js 16 marketing site and clickable app prototype for reviewing umbilical documents against
-API 17E / 17L1. There is no backend: app state lives in memory (`components/app/AppContext.tsx`) and resets on reload.
+Subvera is a Next.js 16 marketing site and app for reviewing umbilical documents against API 17E / 17L1. The app's
+data comes from the Subvera backend (the Flask API in `python_projects/subvera`, with its own `AGENTS.md`) at
+`NEXT_PUBLIC_API_URL`, through `lib/api.ts` and `components/app/AppContext.tsx`.
 
 This repo is set up for long-running agent work. The goal is not raw code output. The goal is to leave the repo in a
 state where the next session can continue without guessing.
@@ -44,7 +45,12 @@ If the baseline is already failing, fix that first. Don't stack feature work on 
 |---|---|---|
 | Quick | `SKIP_BUILD=1 ./init.sh` | lint + typecheck |
 | Baseline | `./init.sh` or `npm run verify` | lint, typecheck, `next build`, every route renders with the right title, old routes redirect |
-| Feature | the feature's `verification` steps, in a browser against `npm run dev` | the user-visible behaviour works |
+| Feature | the feature's `verification` steps, in a browser against `npm run dev` and the backend | the user-visible behaviour works |
+
+App screens need the backend running. From `python_projects/subvera`: `venv/bin/flask seed` once, then
+`venv/bin/python scripts/run_with_fake_ai.py` (the API with a fake AI provider: real flow, fake findings, no cost; a file
+named `fail…` fails). Its `FRONTEND_ORIGIN` must be this app's URL. Sign-in codes: `venv/bin/flask otp <email>`. Never
+point a check at a real AI key without the owner's go-ahead.
 
 There is no unit-test runner. Feature checks are done in a real browser. Record what you saw as evidence: the steps
 you ran, the result, and a screenshot path or GIF name if you captured one. Check at desktop width and at a phone
@@ -60,15 +66,21 @@ Match these. They're how the existing code works, not aspirations.
 - `page.tsx` is a small server component: it exports `metadata` (`{ title: "…" }`; the root layout adds " · Subvera")
   and renders one client component from the same folder, named for the screen (`ReviewsList.tsx`, `Findings.tsx`).
 - A client component that reads the URL (`useParams`, `useSearchParams`) renders inside `<Suspense>` in `page.tsx`,
-  with a one-line comment saying why. `cacheComponents` is on, so this is required, not optional.
+  with a one-line comment saying why. Keep it even with `cacheComponents` off: Next.js needs it for static rendering.
 - App screens live under `app/(app)/`, which wraps them in `AppProvider` + `AppShell`. Marketing and sign-in sit outside it.
+  They wait on data the browser fetches (see `app/(app)/layout.tsx`). `cacheComponents` is off for Cloudflare Workers
+  (README, Deploy), so don't add `instant` route config: it fails the build without it.
 - Retired routes become `redirects()` in `next.config.ts`, with a comment, rather than being deleted silently.
 
 **State and data**
-- All app state and mutations go through `useApp()` from `components/app/AppContext.tsx`. Add a typed action to `Ctx`
-  rather than holding shared state in a screen. Mutations that matter to the audit trail go through `log()` / `logActivity`.
-- Sample content, types and pure helpers live in `lib/data.ts`. Dates use `SAMPLE_TODAY` / `todayLabel()`, never
-  `new Date()` at render time, so server and client HTML match.
+- All app data and mutations go through `useApp()` from `components/app/AppContext.tsx`, which calls the backend with
+  `api()` / `download()` from `lib/api.ts`. Add a typed action to `Ctx` (call the API, then store what it returns) rather
+  than fetching in a screen. Actions return `false` after showing the error, so screens toast success only when they
+  get `true`. Read-only reference data (the wizard's metadata) is the one thing a screen may fetch with `api()` itself.
+  The backend records the audit trail; the front end never builds history itself.
+- Types and pure helpers live in `lib/data.ts`, along with the marketing demo's sample content (`SAMPLE_*`,
+  `nonCompliant` and so on), which the app must not use. API dates are ISO strings: show them with `formatDate()` or
+  `shortDate()`. That's safe because app data is only rendered in the browser.
 - Feedback after an action is `toast("…")`: short, past tense, no exclamation marks ("Review archived").
 
 **UI building blocks** (reuse before writing new markup)
@@ -93,7 +105,7 @@ Match these. They're how the existing code works, not aspirations.
 **Product language**
 - A finding is one of three kinds: `non-compliant`, `missing`, `compliant`. There is no severity and no per-finding
   status; engineers export the comment sheet and track findings there. Don't reintroduce either.
-- Review status is `Running`, `Complete` or `Archived`.
+- Review status is `Running`, `Complete`, `Archived` or `Failed`. A failed review has no findings.
 - British spelling ("utilisation", "colour"). Plain, specific sentences. Subvera flags issues for engineers to judge;
   copy must never say it certifies compliance.
 

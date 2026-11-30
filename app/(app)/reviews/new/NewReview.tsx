@@ -2,63 +2,156 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, CloudUpload, Play, X } from "lucide-react";
-import { useRef, useState, type DragEvent } from "react";
+import { ArrowLeft, ArrowRight, CloudUpload, LoaderCircle, Play, X } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import { toggle, useApp } from "@/components/app/AppContext";
 import { Group, OptionTile, Section, Select, WizardStepper } from "@/components/app/form";
 import { FileTile, PageIntro, gutter } from "@/components/app/kit";
 import { appButton, docName, shortDate, surface } from "@/components/app/ui";
-import { documentCategories, findPerson, projectPhases, standardsFor, umbilicalScope, wizardSteps } from "@/lib/data";
+import { ApiError, api } from "@/lib/api";
+import {
+  scopeStepsFor,
+  standardsFor,
+  wizardSteps,
+  type DocumentCategory,
+  type DocumentTypeInfo,
+  type MetadataGroup,
+} from "@/lib/data";
 
-const headings = [
-  {
-    title: "What kind of document is it?",
-    sub: "This decides which requirements apply, so the review only checks what’s relevant.",
-    next: "Next: umbilical scope",
-  },
-  {
-    title: "Which umbilical does it cover?",
-    sub: "Pick everything the document describes. You can choose more than one in each group.",
-    next: "Next: project scope",
-  },
-  { title: "Which project phases does it cover?", sub: "Pick the phases and activities the document deals with.", next: "Next: standards and upload" },
-  { title: "Pick the standards and add the file", sub: "Choose what to check against, then upload the PDF.", next: "Start review" },
-];
+/** The spec's upload limit. The server checks it too, along with the 100-page limit. */
+const MAX_BYTES = 100 * 1024 * 1024;
+
+/** The question each screen asks, by step title. */
+const headings: Record<string, { title: string; sub: string }> = {
+  Document: { title: "What kind of document is it?", sub: "This decides which requirements apply, so the review only checks what’s relevant." },
+  "Umbilical scope": { title: "Which umbilical does it cover?", sub: "Pick everything the document describes. You can choose more than one in each group." },
+  "Project phase": { title: "Which project phases does it cover?", sub: "Pick the phases the document deals with." },
+  "Analysis scope": { title: "Which analyses does it cover?", sub: "Pick each analysis the document reports on." },
+  "Termination and ancillary scope": { title: "Which terminations and ancillaries does it cover?", sub: "Pick each item the document describes." },
+  "Installation scope": { title: "Which installation activities does it cover?", sub: "Pick each activity the document describes." },
+  "Standards and upload": { title: "Pick the standards and add the file", sub: "Choose what to check against, then upload the PDF." },
+};
+
+/*
+ * The document types and their options come from the controlled metadata on the server
+ * (GET /api/metadata/...). They're read-only reference data, so the wizard fetches them itself.
+ */
+function useMetadata(docType: string) {
+  const { updateDraft, draft, toast } = useApp();
+  const [categories, setCategories] = useState<DocumentCategory[] | null>(null);
+  const [info, setInfo] = useState<DocumentTypeInfo | null>(null);
+  const firstLoad = useRef(draft.docType === "");
+
+  useEffect(() => {
+    api<{ categories: DocumentCategory[] }>("/metadata/document-types")
+      .then(({ categories }) => {
+        setCategories(categories);
+        // Start on the first document type so the selects always show a value.
+        const first = categories[0];
+        if (firstLoad.current && first) updateDraft({ category: first.tag, docType: first.types[0].tag, selections: {} });
+        firstLoad.current = false;
+      })
+      .catch((e) => toast(e instanceof ApiError ? e.message : "The document types couldn’t be loaded.", "error"));
+  }, [updateDraft, toast]);
+
+  useEffect(() => {
+    if (!docType) return;
+    api<DocumentTypeInfo>(`/metadata/document-types/${docType}`)
+      .then(setInfo)
+      .catch((e) => toast(e instanceof ApiError ? e.message : "The options for this document type couldn’t be loaded.", "error"));
+  }, [docType, toast]);
+
+  // Only the info for the type that's selected now; a stale one would show the wrong options.
+  return { categories, info: info?.tag === docType ? info : null };
+}
+
+/** A step's required groups all have a selection. */
+function stepComplete(groups: MetadataGroup[], selections: Record<string, string[]>) {
+  return groups.filter((g) => g.required).every((g) => (selections[g.key] ?? []).length > 0);
+}
 
 export function NewReview() {
+  const { draftVersion } = useApp();
+  // A fresh wizard (step one, default document type) each time the draft is reset.
+  return <Wizard key={draftVersion} />;
+}
+
+function Wizard() {
   const router = useRouter();
-  const { draft, startReview, findReviewOf } = useApp();
+  const { draft, startReview, resetDraft, findReviewOf } = useApp();
+  const { categories, info } = useMetadata(draft.docType);
   const [step, setStep] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
   const top = useRef<HTMLDivElement>(null);
+  // Clear the draft only once the wizard has gone, so it doesn't flash empty while navigating away.
+  const started = useRef(false);
+  const reset = useRef(resetDraft);
+  useEffect(() => {
+    reset.current = resetDraft;
+  }, [resetDraft]);
+  useEffect(
+    () => () => {
+      if (started.current) reset.current();
+    },
+    [],
+  );
   // One review per revision: the findings would be the same, so a second one adds nothing.
-  const existing = draft.fileName ? findReviewOf(draft.fileName) : undefined;
+  const existing = draft.file ? findReviewOf(draft.file.name) : undefined;
 
-  const canContinue = [
-    Boolean(draft.category && draft.docType),
-    Object.values(draft.scope).every((v) => v.length > 0),
-    draft.phases.length > 0,
-    draft.standards.length > 0 && Boolean(draft.fileName) && !existing,
-  ][step];
+  /*
+   * Screens: Document, then a scope step for each part of the scope the user has to pick (none for some
+   * document types), then Standards and upload. The last stepper item, Review, is the running review itself.
+   */
+  const scopeSteps = scopeStepsFor(info);
+  const steps = wizardSteps(info);
+  const uploadStep = scopeSteps.length + 1;
+  const scope = step > 0 && step < uploadStep ? scopeSteps[step - 1] : null;
 
-  const missing = [
-    "Pick a category and a type to continue.",
-    "Pick at least one option in each group.",
-    "Pick at least one phase to continue.",
-    !draft.fileName ? "Add the PDF to continue." : existing ? "This revision has already been reviewed." : "Pick at least one standard.",
-  ][step];
+  const canContinue =
+    Boolean(info) &&
+    (step === 0
+      ? Boolean(info?.canStart)
+      : scope
+        ? stepComplete(scope.groups, draft.selections)
+        : draft.standards.length > 0 && Boolean(draft.file) && !existing && !busy);
+
+  const missing = !info
+    ? "Loading the options for this document type."
+    : step === 0
+      ? info.canStart
+        ? "Pick a category and a type to continue."
+        : "This document type can’t be reviewed yet."
+      : scope
+        ? "Pick at least one option in each required group."
+        : !draft.file
+          ? "Add the PDF to continue."
+          : existing
+            ? "This revision has already been reviewed."
+            : "Pick at least one standard.";
 
   function go(to: number) {
     setStep(to);
+    setProblems([]);
     top.current?.scrollIntoView({ block: "start" });
   }
 
-  function next() {
-    if (step < 3) return go(step + 1);
-    const id = startReview();
-    router.push(`/reviews/${id}`);
+  async function next() {
+    if (step < uploadStep) return go(step + 1);
+    setBusy(true);
+    setProblems([]);
+    try {
+      const id = await startReview();
+      started.current = true;
+      router.push(`/reviews/${id}`);
+    } catch (e) {
+      setBusy(false);
+      setProblems(e instanceof ApiError ? [e.message, ...e.details] : ["The review couldn’t be started. Try again."]);
+    }
   }
 
-  const h = headings[step];
+  const h = headings[steps[step]];
+  const nextLabel = step < uploadStep ? `Next: ${steps[step + 1].toLowerCase()}` : "Start review";
 
   return (
     <div ref={top}>
@@ -76,19 +169,39 @@ export function NewReview() {
       />
 
       <div className={`max-w-[920px] pt-9 max-md:pt-7 ${gutter}`}>
-        <WizardStepper steps={wizardSteps} current={step} />
+        <WizardStepper steps={steps} current={step} />
 
         <h2 className="mt-9 text-[20px] font-semibold tracking-[-0.015em]">{h.title}</h2>
         <p className="mt-1.5 text-[14.5px] leading-relaxed text-fg-muted">{h.sub}</p>
 
         <div className="mt-6 flex flex-col gap-5">
-          {step === 0 && <DocumentStep />}
-          {step === 1 && <UmbilicalStep />}
-          {step === 2 && <ProjectStep />}
-          {step === 3 && <UploadStep />}
+          {!categories || (step > 0 && !info) ? (
+            <p className={`flex items-center gap-2 px-6 py-5 text-[14px] text-fg-muted ${surface}`}>
+              <LoaderCircle size={16} className="animate-spin text-teal-dark motion-reduce:animate-none" aria-hidden /> Loading options
+            </p>
+          ) : (
+            <>
+              {step === 0 && <DocumentStep categories={categories} info={info} />}
+              {scope && <GroupsStep title={scope.title} groups={scope.groups} />}
+              {step === uploadStep && <UploadStep />}
+            </>
+          )}
         </div>
 
-        {step === 3 && (
+        {problems.length > 0 && (
+          <div role="alert" className="mt-5 rounded-[10px] border-l-2 border-high-fg bg-high-fg/[0.06] px-4 py-3 text-[13.5px] leading-relaxed">
+            <p className="font-medium text-high-fg">{problems[0]}</p>
+            {problems.length > 1 && (
+              <ul className="mt-1.5 list-disc pl-5 text-fg-muted">
+                {problems.slice(1).map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {step === uploadStep && (
           <p className="mt-5 rounded-[10px] border-l-2 border-teal bg-teal-tint/40 px-4 py-3 text-[13.5px] leading-relaxed text-fg-muted">
             Subvera helps you catch missed non-compliances and missing information. It doesn&rsquo;t confirm compliance. Your engineers review every
             finding and keep final approval.
@@ -104,16 +217,16 @@ export function NewReview() {
               Cancel
             </Link>
           ) : (
-            <button type="button" onClick={() => go(step - 1)} className={appButton("outline", "h-9 px-3.5")}>
+            <button type="button" onClick={() => go(step - 1)} disabled={busy} className={appButton("outline", "h-9 px-3.5")}>
               <ArrowLeft size={15} /> Back
             </button>
           )}
           <div className="flex min-w-0 items-center gap-4">
-            {!canContinue && <span className="truncate text-[13px] text-fg-subtle max-sm:hidden">{missing}</span>}
-            <button type="button" onClick={next} disabled={!canContinue} className={appButton("primary", "h-9 px-3.5")}>
-              {step === 3 && <Play size={14} />}
-              {h.next}
-              {step < 3 && <ArrowRight size={15} />}
+            {!canContinue && !busy && <span className="truncate text-[13px] text-fg-subtle max-sm:hidden">{missing}</span>}
+            <button type="button" onClick={next} disabled={!canContinue} aria-busy={busy} className={appButton("primary", "h-9 px-3.5")}>
+              {step === uploadStep && (busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Play size={14} />)}
+              {busy ? "Uploading" : nextLabel}
+              {step < uploadStep && <ArrowRight size={15} />}
             </button>
           </div>
         </div>
@@ -122,69 +235,84 @@ export function NewReview() {
   );
 }
 
-function DocumentStep() {
+function DocumentStep({ categories, info }: { categories: DocumentCategory[]; info: DocumentTypeInfo | null }) {
   const { draft, updateDraft } = useApp();
+  const category = categories.find((c) => c.tag === draft.category) ?? categories[0];
+  const type = category?.types.find((t) => t.tag === draft.docType) ?? category?.types[0];
+
+  if (!category) {
+    return (
+      <Section title="Document">
+        <p className="text-[14px] text-fg-muted">No document types are loaded yet. Ask your administrator to upload the metadata workbooks.</p>
+      </Section>
+    );
+  }
+
   return (
     <Section title="Document" subtitle="How would you classify it?">
       <div className="grid gap-4 md:grid-cols-2">
         <Select
           label="Document category"
           hint="The broad area the document belongs to"
-          value={draft.category}
-          options={Object.keys(documentCategories)}
-          onChange={(category) => updateDraft({ category, docType: documentCategories[category][0] })}
+          value={category.label}
+          options={categories.map((c) => c.label)}
+          onChange={(label) => {
+            const next = categories.find((c) => c.label === label)!;
+            updateDraft({ category: next.tag, docType: next.types[0].tag, selections: {} });
+          }}
         />
         <Select
           label="Document type"
           hint="The options change with the category"
-          value={draft.docType}
-          options={documentCategories[draft.category]}
-          onChange={(docType) => updateDraft({ docType })}
+          value={type?.label ?? ""}
+          options={category.types.map((t) => t.label)}
+          onChange={(label) => updateDraft({ docType: category.types.find((t) => t.label === label)!.tag, selections: {} })}
         />
       </div>
+      {info && !info.canStart && (
+        <p role="status" className="mt-5 rounded-[10px] border-l-2 border-missing bg-missing-bg px-4 py-3 text-[13.5px] leading-relaxed text-fg-muted">
+          <span className="font-medium text-navy">This document type can&rsquo;t be reviewed yet.</span> {info.blockedReason}
+        </p>
+      )}
     </Section>
   );
 }
 
-function UmbilicalStep() {
-  const { draft, updateDraft } = useApp();
+/** The groups for one scope step: only those with options. The rest of the scope is added by the server. */
+function GroupsStep({ title, groups }: { title: string; groups: MetadataGroup[] }) {
   return (
-    <Section title="Umbilical scope">
-      {umbilicalScope.map((g) => (
-        <Group key={g.key} title={g.title}>
-          {g.options.map((o) => (
-            <OptionTile
-              key={o}
-              label={o}
-              checked={draft.scope[g.key].includes(o)}
-              onChange={() => updateDraft({ scope: { ...draft.scope, [g.key]: toggle(draft.scope[g.key], o) } })}
-            />
-          ))}
-        </Group>
+    <Section title={title}>
+      {groups.map((g) => (
+        <MetadataOptions key={g.key} group={g} />
       ))}
     </Section>
   );
 }
 
-function ProjectStep() {
+function MetadataOptions({ group }: { group: MetadataGroup }) {
   const { draft, updateDraft } = useApp();
+  const picked = draft.selections[group.key] ?? [];
+  // The server adds the tags that aren't options (ALL_* and the fixed ones), so those requirements are always checked.
+  const hint = group.required ? "Pick at least one." : "Optional. Pick any that apply.";
+
   return (
-    <Section title="Project phase" subtitle="Pick everything that applies in each phase.">
-      {projectPhases.map((p) => (
-        <Group key={p.title} title={p.title} hint="">
-          {p.options.map((o) => (
-            <OptionTile key={o} label={o} checked={draft.phases.includes(o)} onChange={() => updateDraft({ phases: toggle(draft.phases, o) })} />
-          ))}
-        </Group>
+    <Group title={group.label} hint={hint}>
+      {group.options.map((o) => (
+        <OptionTile
+          key={o.tag}
+          label={o.label}
+          checked={picked.includes(o.tag)}
+          onChange={() => updateDraft({ selections: { ...draft.selections, [group.key]: toggle(picked, o.tag) } })}
+        />
       ))}
-    </Section>
+    </Group>
   );
 }
 
 function UploadStep() {
-  const { draft, updateDraft, project, findReviewOf } = useApp();
-  const available = standardsFor(project.operator);
-  const existing = draft.fileName ? findReviewOf(draft.fileName) : undefined;
+  const { draft, updateDraft, project, standards, findPerson, findReviewOf } = useApp();
+  const available = standardsFor(standards, project.operator);
+  const existing = draft.file ? findReviewOf(draft.file.name) : undefined;
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -195,8 +323,12 @@ function UploadStep() {
       setError("That file isn't a PDF. Save it as a PDF and try again.");
       return;
     }
+    if (file.size > MAX_BYTES) {
+      setError("That file is larger than 100 MB. Split it or reduce its size and try again.");
+      return;
+    }
     setError(null);
-    updateDraft({ fileName: file.name });
+    updateDraft({ file });
   }
 
   function onDrop(e: DragEvent) {
@@ -208,18 +340,21 @@ function UploadStep() {
   return (
     <>
       <Section title="Standards" subtitle={`The review checks the document against each one you pick. ${project.name}'s defaults are already ticked.`}>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {available.map((s) => (
-            <OptionTile
-              key={s.id}
-              label={s.id}
-              description={s.desc}
-              badge={s.sample ? "Sample" : undefined}
-              checked={draft.standards.includes(s.id)}
-              onChange={() => updateDraft({ standards: toggle(draft.standards, s.id) })}
-            />
-          ))}
-        </div>
+        {available.length === 0 ? (
+          <p className="text-[14px] text-fg-muted">No approved check-lists are loaded yet. Ask your administrator to upload one.</p>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {available.map((s) => (
+              <OptionTile
+                key={s.id}
+                label={s.standard}
+                description={s.edition}
+                checked={draft.standards.includes(s.standard)}
+                onChange={() => updateDraft({ standards: toggle(draft.standards, s.standard) })}
+              />
+            ))}
+          </div>
+        )}
         <p className="mt-3 text-[13px] text-fg-subtle">
           {project.operator ? `Showing industry standards and ${project.operator} specifications. ` : "Showing industry standards. "}
           <Link href="/settings" className="font-medium text-navy underline-offset-4 hover:underline">
@@ -228,7 +363,7 @@ function UploadStep() {
         </p>
       </Section>
 
-      <Section title="File" subtitle="PDF only. Text-based PDFs give the best results.">
+      <Section title="File" subtitle="PDF only, up to 100 MB and 100 pages. Text-based PDFs give the best results.">
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -256,17 +391,20 @@ function UploadStep() {
           )}
         </div>
 
-        {draft.fileName && (
+        {draft.file && (
           <div className={`mt-3 flex items-center gap-3.5 p-3.5 ${surface}`}>
             <FileTile tone="navy" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[14px] font-medium">{draft.fileName}</p>
+              <p className="truncate text-[14px] font-medium">{draft.file.name}</p>
               <p className="mt-0.5 text-[13px] text-fg-subtle">{existing ? "Already reviewed" : "Ready to review"}</p>
             </div>
             <button
               type="button"
               aria-label="Remove file"
-              onClick={() => updateDraft({ fileName: null })}
+              onClick={() => {
+                updateDraft({ file: null });
+                if (input.current) input.current.value = "";
+              }}
               className="flex size-9 items-center justify-center rounded-[8px] text-fg-subtle transition-colors hover:bg-mist hover:text-navy"
             >
               <X size={16} aria-hidden />
@@ -278,8 +416,8 @@ function UploadStep() {
           <div role="status" className="mt-3 rounded-[10px] border-l-2 border-missing bg-missing-bg px-4 py-3 text-[13.5px] leading-relaxed text-fg-muted">
             <p>
               <span className="font-medium text-navy">This revision has already been reviewed</span> by{" "}
-              {findPerson(existing.reviewedBy)?.name ?? existing.reviewedBy} on {shortDate(existing.createdAt) === "Today" ? "today" : shortDate(existing.createdAt)}. The requirements are fixed for the document
-              type, so a second review would give the same findings.
+              {findPerson(existing.reviewedBy)?.name ?? "a former member"} {shortDate(existing.createdAt) === "Today" ? "today" : `on ${shortDate(existing.createdAt)}`}. The
+              requirements are fixed for the document type, so a second review would give the same findings.
             </p>
             <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
               <Link
@@ -296,4 +434,3 @@ function UploadStep() {
     </>
   );
 }
-

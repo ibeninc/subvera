@@ -2,26 +2,43 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Archive, Check, Download, FileSpreadsheet, LoaderCircle, MessageSquareText, RotateCcw, X } from "lucide-react";
+import { Archive, Check, CircleAlert, LoaderCircle, RotateCcw, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useApp } from "@/components/app/AppContext";
-import { Dialog, EmptyState, FilterTabs, PageBody, PageIntro, SearchField, SectionTitle } from "@/components/app/kit";
-import { ReportPaper, useReportActions } from "@/components/app/report";
-import { Card, ClauseRef, KindDot, KindText, PageHeader, Person, appButton, docName, kindLabel, shortDate, surface } from "@/components/app/ui";
-import { counts, findPerson, isExported, progressSteps, type Finding, type FindingKind, type Review } from "@/lib/data";
+import { useApp, useReview } from "@/components/app/AppContext";
+import { EmptyState, FilterTabs, PageBody, PageIntro, SearchField, SectionTitle } from "@/components/app/kit";
+import { Card, ClauseRef, KindDot, KindText, PageHeader, appButton, docName, kindLabel, surface } from "@/components/app/ui";
+import {
+  formatDate,
+  progressSteps,
+  undecided,
+  type CommentSheetChoice as CommentSheetChoiceValue,
+  type Finding,
+  type FindingKind,
+  type ReviewDetail,
+} from "@/lib/data";
 import { Badge } from "@/components/ui/Logo";
 
 export function Findings() {
   const { id } = useParams<{ id: string }>();
-  const { getReview } = useApp();
-  const review = getReview(id);
+  const review = useReview(Number(id));
+
+  if (review === undefined) {
+    return (
+      <>
+        <PageHeader crumb={<Link href="/reviews">Reviews</Link>} title="Findings" />
+        <p className="flex items-center gap-2 p-6 text-[13.5px] text-fg-muted">
+          <LoaderCircle size={15} className="animate-spin text-teal-dark motion-reduce:animate-none" aria-hidden /> Loading the review
+        </p>
+      </>
+    );
+  }
 
   if (!review) {
     return (
       <>
         <PageHeader crumb={<Link href="/reviews">Reviews</Link>} title="Review not found" />
         <div className="p-6 text-[13.5px] text-navy/60">
-          This review doesn&apos;t exist in this project.{" "}
+          This review doesn&apos;t exist, or it was deleted.{" "}
           <Link href="/reviews" className="font-medium text-navy underline">
             Go to all reviews
           </Link>
@@ -31,34 +48,23 @@ export function Findings() {
     );
   }
 
-  return review.status === "Running" ? <Progress review={review} /> : <Results review={review} />;
+  if (review.status === "Running") return <Progress review={review} />;
+  if (review.status === "Failed") return <FailedReview review={review} />;
+  return <Results review={review} />;
 }
 
 /* ------------------------------------------------------------ progress */
 
-// Simulated run, about 9 seconds. Replace with polling of the real review job.
-// Progress comes from elapsed time, so it stays correct even if the browser throttles timers.
-const RUN_MS = 9000;
-
-function Progress({ review }: { review: Review }) {
+/*
+ * The review runs on the server; useReview polls it every few seconds. The AI check is one long
+ * step, so the bar shows activity rather than a percentage, and the list shows which stage it's at.
+ */
+function Progress({ review }: { review: ReviewDetail }) {
   const router = useRouter();
-  const { completeReview, cancelReview, toast } = useApp();
-  const [pct, setPct] = useState(0);
-  const [startedAt] = useState(() => Date.now());
+  const { cancelReview, toast } = useApp();
   const steps = progressSteps(review.standards);
-
-  useEffect(() => {
-    if (pct >= 100) {
-      completeReview(review.id);
-      toast("Review complete");
-      return;
-    }
-    const t = setTimeout(() => setPct(Math.min(100, Math.round(((Date.now() - startedAt) / RUN_MS) * 100))), 120);
-    return () => clearTimeout(t);
-  }, [pct, startedAt, review.id, completeReview, toast]);
-
-  const per = 100 / steps.length;
-  const activeIndex = Math.min(steps.length, Math.floor(pct / per));
+  const found = steps.indexOf(review.stage ?? "");
+  const activeIndex = found === -1 ? 0 : found;
 
   return (
     <>
@@ -72,19 +78,13 @@ function Progress({ review }: { review: Review }) {
 
         <div className="mt-8 w-full text-left">
           <div className="flex items-center justify-between text-[12.5px] font-medium">
-            <span>Checking requirements</span>
-            <span aria-live="polite" className="tabular-nums">
-              {pct}%
+            <span aria-live="polite">{steps[activeIndex]}</span>
+            <span className="text-fg-subtle">
+              Step {activeIndex + 1} of {steps.length}
             </span>
           </div>
-          <div
-            className="mt-2 h-2 overflow-hidden rounded-pill bg-navy/10"
-            role="progressbar"
-            aria-valuenow={pct}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div className="h-full rounded-pill bg-teal transition-[width] duration-100 ease-linear" style={{ width: `${pct}%` }} />
+          <div className="mt-2 h-2 overflow-hidden rounded-pill bg-navy/10" role="progressbar" aria-label="Review in progress">
+            <div className="h-full w-1/3 animate-pulse rounded-pill bg-teal motion-reduce:animate-none" />
           </div>
 
           <ol className="mt-5 overflow-hidden rounded-[10px] ring-1 ring-hairline">
@@ -115,22 +115,60 @@ function Progress({ review }: { review: Review }) {
         </div>
 
         <p className="mt-6 text-[12.5px] text-navy/55">
-          You can leave this page. The review keeps running and your results will be saved to this project.
+          This usually takes a few minutes. You can leave this page: the review keeps running and the results are saved to this project.
         </p>
         <div className="mt-5 flex gap-2">
           <button
             type="button"
-            onClick={() => {
-              cancelReview(review.id);
+            onClick={async () => {
+              if (!(await cancelReview(review.id))) return;
+              toast("Review cancelled");
               router.push("/reviews");
             }}
             className={appButton("outline", "px-4 py-2")}
           >
             Cancel review
           </button>
-          <button type="button" onClick={() => setPct(100)} className={appButton("primary", "px-4 py-2")}>
-            Skip to results (demo)
+        </div>
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------ failed */
+
+/** A failed review has no findings at all: a partial result is never shown as complete. */
+function FailedReview({ review }: { review: ReviewDetail }) {
+  const router = useRouter();
+  const { cancelReview, toast } = useApp();
+  return (
+    <>
+      <PageHeader crumb={<Link href="/reviews">Reviews</Link>} title="Review not completed" />
+      <div className="mx-auto flex max-w-[560px] flex-col items-center p-6 pt-12 text-center max-md:p-4 max-md:pt-8">
+        <span className="flex size-12 items-center justify-center rounded-full bg-high-fg/10 text-high-fg">
+          <CircleAlert size={22} aria-hidden />
+        </span>
+        <h2 className="mt-5 font-sans text-[22px] font-semibold tracking-normal">Subvera couldn&rsquo;t complete this review</h2>
+        <p className="mt-1 text-[13px] text-navy/60">
+          {review.document}, {review.standards.join(", ")}
+        </p>
+        <p className="mt-5 rounded-[10px] bg-mist px-4 py-3 text-[14px] leading-relaxed text-fg-muted">{review.error ?? "The review stopped before it finished."}</p>
+        <p className="mt-4 text-[13px] text-fg-subtle">No findings were saved. Delete this review and start it again.</p>
+        <div className="mt-5 flex gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              if (!(await cancelReview(review.id))) return;
+              toast("Review deleted");
+              router.push("/reviews");
+            }}
+            className={appButton("outline", "px-4 py-2")}
+          >
+            Delete review
           </button>
+          <Link href="/reviews/new" className={appButton("primary", "px-4 py-2")}>
+            Start a new review
+          </Link>
         </div>
       </div>
     </>
@@ -139,27 +177,30 @@ function Progress({ review }: { review: Review }) {
 
 /* ------------------------------------------------------------ results */
 
-type Filter = "all" | FindingKind;
+type Filter = "all" | "undecided" | FindingKind;
 
-function Results({ review }: { review: Review }) {
+function Results({ review }: { review: ReviewDetail }) {
   const router = useRouter();
-  const { project, archiveReview, reopenReview, toast } = useApp();
-  const actions = useReportActions(review);
+  const { archiveReview, reopenReview, includeRemaining, toast } = useApp();
   const params = useSearchParams();
-  const c = counts(review);
+  const c = { nonCompliant: review.counts["non-compliant"], missing: review.counts.missing, compliant: review.counts.compliant };
   const archived = review.status === "Archived";
-  const exported = isExported(review);
 
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
-  const [openId, setOpenId] = useState<string | null>(params.get("finding"));
-  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [openId, setOpenId] = useState<number | null>(Number(params.get("finding")) || null);
+  const [busy, setBusy] = useState(false);
+
+  const issues = review.findings.filter((f) => f.kind !== "compliant");
+  const left = undecided(review.findings);
+  const included = issues.filter((f) => f.commentSheet === "include").length;
+  const excluded = issues.filter((f) => f.commentSheet === "exclude").length;
 
   const visible = useMemo(() => {
     const term = q.trim().toLowerCase();
     return review.findings.filter(
       (f) =>
-        (filter === "all" || f.kind === filter) &&
+        (filter === "all" || (filter === "undecided" ? f.kind !== "compliant" && !f.commentSheet : f.kind === filter)) &&
         (!term || `${f.title} ${f.standard} ${f.clause} ${f.location} ${f.comment ?? ""}`.toLowerCase().includes(term)),
     );
   }, [review.findings, filter, q]);
@@ -167,15 +208,15 @@ function Results({ review }: { review: Review }) {
   const open = review.findings.find((f) => f.id === openId) ?? null;
   const listedCompliant = review.findings.filter((f) => f.kind === "compliant").length;
 
-  function archive() {
-    setConfirmArchive(false);
-    archiveReview(review.id);
-    toast("Review archived");
-    router.push(`/archive/${review.id}`);
+  async function finish() {
+    setBusy(true);
+    if (await archiveReview(review.id)) router.push(`/reviews/${review.id}/archived`);
+    else setBusy(false);
   }
 
   const filters: { key: Filter; label: string; count: number }[] = [
     { key: "all", label: "All", count: c.nonCompliant + c.missing + c.compliant },
+    ...(archived ? [] : [{ key: "undecided" as const, label: "To review", count: left.length }]),
     { key: "non-compliant", label: "Non-compliant", count: c.nonCompliant },
     { key: "missing", label: "Missing information", count: c.missing },
     { key: "compliant", label: "Compliant", count: c.compliant },
@@ -194,7 +235,7 @@ function Results({ review }: { review: Review }) {
             </>
           }
           title={docName(review.document)}
-          summary={`${review.docType}, checked against ${review.standards.join(", ")}. Illustrative sample data.`}
+          summary={`${review.docType}, checked against ${review.standards.join(", ")}.`}
           actions={
             archived ? (
               <>
@@ -203,9 +244,8 @@ function Results({ review }: { review: Review }) {
                 </Link>
                 <button
                   type="button"
-                  onClick={() => {
-                    reopenReview(review.id);
-                    toast("Review reopened");
+                  onClick={async () => {
+                    if (await reopenReview(review.id)) toast("Review reopened");
                   }}
                   className={appButton("primary", "h-9 px-3.5")}
                 >
@@ -213,17 +253,7 @@ function Results({ review }: { review: Review }) {
                 </button>
               </>
             ) : (
-              <>
-                <button type="button" onClick={actions.pdf} className={appButton("outline", "h-9 px-3.5")}>
-                  <Download size={14} /> PDF report
-                </button>
-                <button type="button" onClick={actions.commentSheet} className={appButton("outline", "h-9 px-3.5")}>
-                  <FileSpreadsheet size={14} /> Comment sheet
-                </button>
-                <button type="button" onClick={() => setConfirmArchive(true)} className={appButton("primary", "h-9 px-3.5")}>
-                  <Archive size={14} /> Finish and archive
-                </button>
-              </>
+              <ReviewerPicker review={review} />
             )
           }
         />
@@ -232,11 +262,17 @@ function Results({ review }: { review: Review }) {
           <div className="flex flex-col gap-5">
             {archived && (
               <p className="rounded-[10px] border-l-2 border-teal bg-teal-tint/40 px-4 py-3 text-[13.5px] leading-relaxed text-fg-muted">
-                Archived on {review.archivedAt}. The report is read-only. Reopen the review to change comments or the reviewer.
+                Archived on {formatDate(review.archivedAt)}. The report is read-only. Reopen the review to change notes, comment sheet choices or
+                the reviewer.
               </p>
             )}
 
-            <ReviewDetails review={review} exported={exported} readOnly={archived} />
+            {review.contentDeleted && (
+              <p className="rounded-[10px] border-l-2 border-missing bg-missing-bg px-4 py-3 text-[13.5px] leading-relaxed text-fg-muted">
+                The document and findings were deleted 30 days after the review started, as the retention policy requires. The review record and
+                its history are kept.
+              </p>
+            )}
 
             <div className="grid grid-cols-3 gap-3 max-sm:gap-2">
               {(
@@ -263,31 +299,40 @@ function Results({ review }: { review: Review }) {
           </div>
 
           <section aria-labelledby="findings-title">
-            <SectionTitle id="findings-title" title="Findings" hint="Add a comment to any finding and it goes into the comment sheet" />
+            <SectionTitle
+              id="findings-title"
+              title="Findings"
+              hint={archived ? undefined : "Decide which non-compliant and missing findings go into the comment sheet."}
+              action={issues.length > 0 && <DecisionProgress done={issues.length - left.length} total={issues.length} included={included} excluded={excluded} />}
+            />
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-              <SearchField value={q} onChange={setQ} placeholder="Search findings, clauses or comments" />
+              <SearchField value={q} onChange={setQ} placeholder="Search findings, clauses or notes" />
               <FilterTabs label="Filter findings" options={filters} value={filter} onChange={setFilter} />
             </div>
 
             <div className={`mt-4 ${surface}`}>
-              <div
-                aria-hidden
-                className="hidden grid-cols-[150px_minmax(0,2fr)_130px_minmax(0,1.2fr)_90px] gap-x-5 border-b border-hairline px-5 py-2.5 text-[12.5px] text-fg-subtle lg:grid"
-              >
+              <div aria-hidden className={`hidden gap-x-5 border-b border-hairline px-5 py-2.5 text-[12.5px] text-fg-subtle lg:grid ${columns}`}>
                 <span>Result</span>
                 <span>Finding</span>
                 <span>Clause</span>
                 <span>Location</span>
-                <span>Comment</span>
+                <span>Comment sheet</span>
+                <span>
+                  Note <span className="text-fg-subtle/80">(optional)</span>
+                </span>
               </div>
 
               {visible.length === 0 ? (
-                <EmptyState title={`Nothing matches “${q.trim()}”`}>Try a clause number such as 6.3.2.</EmptyState>
+                q.trim() ? (
+                  <EmptyState title={`Nothing matches “${q.trim()}”`}>Try a clause number such as 6.3.2.</EmptyState>
+                ) : (
+                  <EmptyState title="Nothing left to review">Every non-compliant and missing finding has a decision.</EmptyState>
+                )
               ) : (
                 <ul className="divide-y divide-hairline">
                   {visible.map((f) => (
                     <li key={f.id}>
-                      <FindingRow f={f} onOpen={() => setOpenId(f.id)} />
+                      <FindingRow review={review} f={f} readOnly={archived} onOpen={() => setOpenId(f.id)} />
                     </li>
                   ))}
                 </ul>
@@ -299,157 +344,212 @@ function Results({ review }: { review: Review }) {
                 </p>
               )}
             </div>
+
+            {!archived && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  disabled={left.length === 0}
+                  onClick={async () => {
+                    if (await includeRemaining(review.id)) toast(`Included ${left.length} ${left.length === 1 ? "finding" : "findings"}`);
+                  }}
+                  className={appButton("outline", "h-10 px-4")}
+                >
+                  Include all remaining ({left.length})
+                </button>
+                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+                  <p role="status" className={`text-[13px] ${left.length ? "text-medium-fg" : "text-teal-dark"}`}>
+                    {left.length
+                      ? `${left.length} ${left.length === 1 ? "finding still needs" : "findings still need"} a decision`
+                      : included
+                        ? `Ready: ${included} ${included === 1 ? "finding goes" : "findings go"} into the comment sheet`
+                        : "Ready: nothing goes into the comment sheet"}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={left.length > 0 || busy}
+                    aria-busy={busy}
+                    onClick={finish}
+                    className={appButton("primary", "h-10 px-4")}
+                  >
+                    {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Archive size={14} />} Finish and archive
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         </PageBody>
       </div>
 
-      {/* What "PDF report" prints */}
-      <div className="hidden print:block">
-        <ReportPaper review={review} project={project} />
-      </div>
-
       {open && <FindingPanel key={open.id} review={review} finding={open} readOnly={archived} onClose={() => setOpenId(null)} />}
-
-      {confirmArchive && (
-        <Dialog
-          title="Finish and archive this review?"
-          onClose={() => setConfirmArchive(false)}
-          actions={
-            <>
-              <button type="button" onClick={() => setConfirmArchive(false)} className={appButton("ghost", "h-9 px-3.5")}>
-                Cancel
-              </button>
-              {!exported && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    actions.commentSheet();
-                    archive();
-                  }}
-                  className={appButton("outline", "h-9 px-3.5")}
-                >
-                  Export comment sheet and archive
-                </button>
-              )}
-              <button type="button" onClick={archive} className={appButton("primary", "h-9 px-3.5")}>
-                {exported ? "Archive review" : "Archive without exporting"}
-              </button>
-            </>
-          }
-        >
-          <p>The findings report moves to the archive, read-only. You can reopen it later if something needs to change.</p>
-          {!exported && (
-            <p className="mt-3 rounded-[10px] bg-missing-bg px-3.5 py-2.5 text-[13.5px] text-navy">
-              The comment sheet hasn&rsquo;t been exported yet, so these findings aren&rsquo;t in the project comment sheet.
-            </p>
-          )}
-        </Dialog>
-      )}
     </>
   );
-
 }
 
-/** Who reviewed it, when, against what, and whether the comment sheet is out. */
-function ReviewDetails({ review, exported, readOnly }: { review: Review; exported: boolean; readOnly: boolean }) {
-  const { project, setReviewer, toast } = useApp();
-  const reviewer = findPerson(review.reviewedBy);
-  const left = !project.members.includes(review.reviewedBy);
-  const lastExport = review.activity.find((a) => a.kind === "Comment sheet exported");
-
+/** "2 of 5 reviewed" with a bar, and how the decided ones split. */
+function DecisionProgress({ done, total, included, excluded }: { done: number; total: number; included: number; excluded: number }) {
   return (
-    <div className={`${surface} px-5 py-4`}>
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-8 gap-y-4 text-[13.5px]">
-        <div>
-          <dt className="text-[12.5px] text-fg-subtle">Reviewed by</dt>
-          <dd className="mt-1">
-            {readOnly ? (
-              <Person id={review.reviewedBy} full />
-            ) : (
-              <label className="relative block max-w-[220px]">
-                <span className="sr-only">Reviewer</span>
-                <select
-                  value={left ? "" : review.reviewedBy}
-                  onChange={(e) => {
-                    setReviewer(review.id, e.target.value);
-                    toast(`Handed over to ${findPerson(e.target.value)?.name}`);
-                  }}
-                  className="h-8 w-full appearance-none rounded-[8px] bg-white pr-8 pl-2.5 text-[13.5px] font-medium ring-1 ring-edge outline-none transition-shadow hover:ring-navy/25 focus:ring-2 focus:ring-teal"
-                >
-                  {left && <option value="">{reviewer?.name ?? review.reviewedBy} (left the project)</option>}
-                  {project.members.map((id) => (
-                    <option key={id} value={id}>
-                      {findPerson(id)?.name}
-                    </option>
-                  ))}
-                </select>
-                <svg aria-hidden viewBox="0 0 16 16" className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-fg-subtle">
-                  <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </label>
-            )}
-            {left && !readOnly && <p className="mt-1.5 text-[12.5px] text-fg-subtle">Hand it over to someone still on the project.</p>}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-[12.5px] text-fg-subtle">Review date</dt>
-          <dd className="mt-1 font-medium">{review.createdAt}</dd>
-        </div>
-        <div>
-          <dt className="text-[12.5px] text-fg-subtle">Comment sheet</dt>
-          <dd className="mt-1 font-medium">
-            {exported && lastExport ? (
-              <span className="inline-flex items-center gap-1.5 text-teal-dark">
-                <Check size={14} strokeWidth={2.5} aria-hidden /> Exported {shortDate(lastExport.when) === "Today" ? "today" : shortDate(lastExport.when)}
-              </span>
-            ) : (
-              <span className="text-fg-muted">Not exported yet</span>
-            )}
-          </dd>
-        </div>
-      </dl>
+    <div className="min-w-[250px] max-sm:w-full">
+      <p className="flex items-baseline justify-between gap-4 text-[12.5px] whitespace-nowrap">
+        <span className="font-semibold text-navy tabular-nums">
+          {done} of {total} reviewed
+        </span>
+        <span className="text-fg-subtle tabular-nums">
+          {included} included · {excluded} excluded
+        </span>
+      </p>
+      <div
+        className="mt-1.5 h-1 overflow-hidden rounded-full bg-navy/[0.08]"
+        role="progressbar"
+        aria-label="Findings reviewed"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={done}
+      >
+        <div className={`h-full rounded-full transition-[width] duration-300 ${done === total ? "bg-teal" : "bg-navy"}`} style={{ width: `${(done / total) * 100}%` }} />
+      </div>
     </div>
   );
 }
 
-/*
- * Desktop: result | finding | clause | location | comment
- * Phone:   finding, then result and clause on one line
- */
-function FindingRow({ f, onOpen }: { f: Finding; onOpen: () => void }) {
-  const ok = f.kind === "compliant";
+/** Hand the review over to another current project member. */
+function ReviewerPicker({ review }: { review: ReviewDetail }) {
+  const { project, setReviewer, findPerson, toast } = useApp();
+  const reviewer = findPerson(review.reviewedBy);
+  const left = !project.members.includes(review.reviewedBy);
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="group grid w-full grid-cols-1 items-center gap-x-5 gap-y-2 px-5 py-3.5 text-left text-[14px] transition-colors duration-150 hover:bg-mist/60 lg:grid-cols-[150px_minmax(0,2fr)_130px_minmax(0,1.2fr)_90px]"
-    >
-      <span className="text-[13px] max-lg:order-2">
+    <label className="flex items-center gap-2 text-[13px] text-fg-subtle">
+      Reviewer
+      <span className="relative block">
+        <select
+          value={left ? "" : review.reviewedBy}
+          onChange={async (e) => {
+            const next = Number(e.target.value);
+            if (await setReviewer(review.id, next)) toast(`Handed over to ${findPerson(next)?.name}`);
+          }}
+          className="h-9 max-w-[220px] appearance-none rounded-[8px] bg-white pr-8 pl-2.5 text-[13.5px] font-medium text-navy ring-1 ring-edge outline-none transition-shadow hover:ring-navy/25 focus:ring-2 focus:ring-teal"
+        >
+          {left && <option value="">{reviewer?.name ?? "A former member"} (left the project)</option>}
+          {project.members.map((id) => (
+            <option key={id} value={id}>
+              {findPerson(id)?.name}
+            </option>
+          ))}
+        </select>
+        <svg aria-hidden viewBox="0 0 16 16" className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-fg-subtle">
+          <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+    </label>
+  );
+}
+
+const columns = "lg:grid-cols-[130px_minmax(0,2fr)_120px_minmax(0,1.1fr)_150px_minmax(0,1.3fr)]";
+
+/*
+ * Desktop: result | finding | clause | location | comment sheet | note
+ * Phone:   finding, then result and clause, then the comment sheet choice and the note
+ */
+function FindingRow({ review, f, readOnly, onOpen }: { review: ReviewDetail; f: Finding; readOnly: boolean; onOpen: () => void }) {
+  const ok = f.kind === "compliant";
+  const out = f.commentSheet === "exclude";
+  return (
+    <div className={`grid grid-cols-1 items-center gap-x-5 gap-y-2 px-5 py-3 text-[14px] ${columns} ${out ? "bg-mist/70" : ""}`}>
+      <span className={`text-[13px] max-lg:order-2 ${out ? "opacity-70" : ""}`}>
         <KindText kind={f.kind} short />
       </span>
-      <span className={`min-w-0 leading-snug underline-offset-4 group-hover:underline max-lg:order-1 lg:truncate ${ok ? "text-fg-muted" : "font-medium"}`}>
-        {f.title}
+      <span className="min-w-0 max-lg:order-1">
+        <button
+          type="button"
+          onClick={onOpen}
+          className={`block max-w-full text-left leading-snug underline-offset-4 hover:underline lg:truncate ${
+            out ? "font-medium text-fg-subtle line-through" : ok ? "text-fg-muted" : "font-medium"
+          }`}
+        >
+          {f.title}
+        </button>
+        {out && <span className="mt-1 inline-block rounded-[5px] bg-navy/[0.06] px-1.5 py-0.5 text-[11.5px] text-fg-subtle">Not in comment sheet</span>}
       </span>
-      <span className="max-lg:order-3">
+      <span className={`max-lg:order-3 ${out ? "opacity-60" : ""}`}>
         <ClauseRef standard={f.standard} clause={f.clause} />
       </span>
-      <span className="truncate text-[13.5px] text-fg-muted max-lg:hidden">{f.location}</span>
-      <span className="text-[13px] max-lg:order-4">
-        {f.comment ? (
-          <span className="inline-flex items-center gap-1.5 text-fg-muted" title={f.comment}>
-            <MessageSquareText size={14} className="text-teal-dark" aria-hidden /> Added
-          </span>
-        ) : ok ? null : (
-          <span className="text-fg-subtle max-lg:hidden">None</span>
-        )}
+      <span className={`truncate text-[13.5px] max-lg:hidden ${out ? "text-fg-subtle" : "text-fg-muted"}`} title={f.location}>
+        {f.location}
       </span>
+      <span className="max-lg:order-4">
+        <CommentSheetChoice review={review} f={f} readOnly={readOnly} />
+      </span>
+      <span className="max-lg:order-5">
+        <NoteField review={review} f={f} readOnly={readOnly} />
+      </span>
+    </div>
+  );
+}
+
+/** Include or exclude a non-compliant or missing finding. Compliant findings never go into the comment sheet. */
+function CommentSheetChoice({ review, f, readOnly }: { review: ReviewDetail; f: Finding; readOnly: boolean }) {
+  const { updateFinding } = useApp();
+  if (f.kind === "compliant") return <span className="text-fg-subtle max-lg:hidden" aria-label="Not applicable">—</span>;
+  if (readOnly) {
+    const out = f.commentSheet === "exclude";
+    return <span className={`text-[13px] ${out ? "text-fg-subtle" : "font-medium text-navy"}`}>{out ? "Excluded" : "Included"}</span>;
+  }
+
+  const choose = (choice: CommentSheetChoiceValue) => updateFinding(review.id, f.id, { commentSheet: f.commentSheet === choice ? null : choice });
+  const segment = (choice: CommentSheetChoiceValue, label: string, on: string) => (
+    <button
+      type="button"
+      aria-pressed={f.commentSheet === choice}
+      onClick={() => choose(choice)}
+      className={`h-8 flex-1 px-3 text-[13px] font-medium transition-colors ${f.commentSheet === choice ? on : "bg-white text-navy hover:bg-mist"}`}
+    >
+      {label}
     </button>
+  );
+
+  return (
+    <div>
+      <div role="group" aria-label={`Comment sheet: ${f.title}`} className="flex w-[140px] overflow-hidden rounded-[8px] ring-1 ring-edge">
+        {segment("include", "Include", "bg-navy text-white")}
+        <span className="w-px bg-edge" aria-hidden />
+        {segment("exclude", "Exclude", "bg-fg-muted text-white")}
+      </div>
+      {!f.commentSheet && <p className="mt-1 text-[11.5px] font-medium text-medium-fg">Needs a decision</p>}
+    </div>
+  );
+}
+
+/** The engineer's note. Saved when the field loses focus or on Enter. */
+function NoteField({ review, f, readOnly }: { review: ReviewDetail; f: Finding; readOnly: boolean }) {
+  const { updateFinding, toast } = useApp();
+  if (readOnly) return <span className="block truncate text-[13px] text-fg-muted" title={f.comment ?? undefined}>{f.comment || "—"}</span>;
+
+  async function save(value: string) {
+    const next = value.trim();
+    if (next === (f.comment ?? "")) return;
+    if (await updateFinding(review.id, f.id, { comment: next })) toast(next ? "Note saved" : "Note removed");
+  }
+
+  return (
+    <input
+      // Remount when the saved note changes, so the field always starts from what the server has.
+      key={f.comment ?? ""}
+      defaultValue={f.comment ?? ""}
+      onBlur={(e) => save(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+      placeholder="Add a note"
+      aria-label={`Note: ${f.title}`}
+      maxLength={2000}
+      className="h-9 w-full rounded-[8px] bg-white px-2.5 text-[13.5px] ring-1 ring-edge outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-teal"
+    />
   );
 }
 
 /* ------------------------------------------------------------ detail panel */
 
-function FindingPanel({ review, finding, readOnly, onClose }: { review: Review; finding: Finding; readOnly: boolean; onClose: () => void }) {
+function FindingPanel({ review, finding, readOnly, onClose }: { review: ReviewDetail; finding: Finding; readOnly: boolean; onClose: () => void }) {
   const { updateFinding, toast } = useApp();
   const [comment, setComment] = useState(finding.comment ?? "");
   const saved = comment.trim() === (finding.comment ?? "");
@@ -497,25 +597,30 @@ function FindingPanel({ review, finding, readOnly, onClose }: { review: Review; 
           </dl>
 
           {issue && (
-            <label className="mt-5 block text-[13px]">
-              <span className="font-semibold">Comment for the comment sheet</span>
-              <span className="mt-0.5 block text-fg-subtle">Goes into the Reviewer comment column when you export.</span>
+            <p className="mt-5 text-[13px] text-fg-muted">
+              <span className="font-semibold text-navy">Comment sheet: </span>
+              {finding.commentSheet === "exclude" ? "Excluded" : finding.commentSheet === "include" ? "Included" : "No decision yet"}
+            </p>
+          )}
+
+          <label className="mt-5 block text-[13px]">
+              <span className="font-semibold">Note (optional)</span>
+              <span className="mt-0.5 block text-fg-subtle">Context for whoever reads the review. Included findings carry it into the comment sheet.</span>
               {readOnly ? (
-                <p className="mt-2 rounded-[8px] bg-mist px-3 py-2.5 text-[14px] leading-relaxed text-fg-muted">{finding.comment || "No comment."}</p>
+                <p className="mt-2 rounded-[8px] bg-mist px-3 py-2.5 text-[14px] leading-relaxed text-fg-muted">{finding.comment || "No note."}</p>
               ) : (
                 <textarea
                   value={comment}
                   onChange={(e) => setComment(e.target.value)}
                   rows={5}
-                  placeholder="The correction or justification you want from the supplier."
+                  placeholder="For example, waived on a previous project, or the correction you want from the supplier."
                   className="mt-2 w-full resize-none rounded-[8px] bg-white px-3 py-2 text-[14px] ring-1 ring-edge outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-teal"
                 />
               )}
             </label>
-          )}
         </div>
 
-        {issue && !readOnly && (
+        {!readOnly && (
           <div className="flex justify-end gap-2 border-t border-hairline px-5 py-3.5">
             <button type="button" onClick={onClose} className={appButton("ghost", "px-4 py-2")}>
               Close
@@ -523,13 +628,12 @@ function FindingPanel({ review, finding, readOnly, onClose }: { review: Review; 
             <button
               type="button"
               disabled={saved}
-              onClick={() => {
-                updateFinding(review.id, finding.id, { comment: comment.trim() || undefined });
-                toast(comment.trim() ? "Comment saved" : "Comment removed");
+              onClick={async () => {
+                if (await updateFinding(review.id, finding.id, { comment: comment.trim() })) toast(comment.trim() ? "Note saved" : "Note removed");
               }}
               className={appButton("primary", "px-4 py-2")}
             >
-              Save comment
+              Save note
             </button>
           </div>
         )}

@@ -21,6 +21,12 @@ if [ ! -f .next/BUILD_ID ]; then
   exit 1
 fi
 
+# Something else on the port would answer instead of this build and every check would fail misleadingly.
+if curl -s -o /dev/null "$BASE/"; then
+  echo "Port $PORT is already in use by another server. Stop it or run with SMOKE_PORT=<free port>." >&2
+  exit 1
+fi
+
 npx next start -p "$PORT" >"$LOG" 2>&1 &
 SERVER_PID=$!
 trap 'kill "$SERVER_PID" 2>/dev/null || true; rm -f "$LOG"' EXIT
@@ -66,10 +72,12 @@ check /sign-in           200 "Sign in"
 check /reviews           200 "Reviews"
 check /reviews/new       200 "New review"
 check /reviews/r-104     200 "Findings"
+check /reviews/r-104/archived 200 "Review archived"
 check /archive           200 "Archive"
-check /archive/r-102     200 "Archived report"
+check /archive/r-102     200 "Archived review"
 check /members           200 "Members"
 check /settings          200 "Settings"
+check /admin/tagging     200 "Tagging"
 check /no-such-page      404 "404"
 
 check_redirect /dashboard /reviews

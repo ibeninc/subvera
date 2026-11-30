@@ -6,14 +6,14 @@ import { useState } from "react";
 import { useApp } from "@/components/app/AppContext";
 import { Dialog } from "@/components/app/kit";
 import { Avatar, PageHeader, appButton } from "@/components/app/ui";
-import { ME, SEATS, findPerson, type MemberId } from "@/lib/data";
+import { SEATS, type UserId } from "@/lib/data";
 
 export function Members() {
-  const { project, reviews, removeMember, toast } = useApp();
-  const [removing, setRemoving] = useState<MemberId | null>(null);
+  const { me, project, reviews, findPerson, removeMember, toast } = useApp();
+  const [removing, setRemoving] = useState<UserId | null>(null);
 
-  const active = (id: MemberId) => reviews.filter((r) => r.reviewedBy === id && r.status !== "Archived").length;
-  const done = (id: MemberId) => reviews.filter((r) => r.reviewedBy === id).length;
+  const active = (id: UserId) => reviews.filter((r) => r.reviewedBy === id && r.status !== "Archived").length;
+  const done = (id: UserId) => reviews.filter((r) => r.reviewedBy === id).length;
   const person = removing ? findPerson(removing) : undefined;
 
   return (
@@ -39,19 +39,19 @@ export function Members() {
               const n = active(id);
               return (
                 <li key={id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-                  <Avatar id={id} size={32} />
+                  <Avatar person={m} size={32} />
                   <div className="min-w-0 flex-1">
                     <p className="text-[13.5px] font-medium">
                       {m.name}
-                      {id === ME && <span className="ml-1.5 font-normal text-fg-subtle">(you)</span>}
+                      {id === me.id && <span className="ml-1.5 font-normal text-fg-subtle">(you)</span>}
                     </p>
                     <p className="truncate text-[12.5px] text-fg-subtle">{m.email}</p>
                   </div>
                   <span className="text-[13px] text-fg-muted">
-                    {m.role}
+                    {m.jobTitle}
                     {n > 0 && <span className="text-fg-subtle">, {n} in progress</span>}
                   </span>
-                  {id !== ME && (
+                  {id !== me.id && (
                     <button type="button" onClick={() => setRemoving(id)} className={appButton("ghost", "-mr-1.5")}>
                       Remove
                     </button>
@@ -74,11 +74,11 @@ export function Members() {
                 return (
                   <li key={id} className="flex items-center gap-3 px-4 py-3 text-fg-muted">
                     <span className="opacity-60">
-                      <Avatar id={id} size={32} />
+                      <Avatar person={m} size={32} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-[13.5px] font-medium">{m.name}</p>
-                      <p className="truncate text-[12.5px] text-fg-subtle">{m.role}</p>
+                      <p className="truncate text-[12.5px] text-fg-subtle">{m.jobTitle}</p>
                     </div>
                     <span className="text-[13px] text-fg-subtle">
                       {n} {n === 1 ? "review" : "reviews"}
@@ -102,10 +102,9 @@ export function Members() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  removeMember(removing);
+                onClick={async () => {
                   setRemoving(null);
-                  toast(`${person.name} removed from the project`);
+                  if (await removeMember(removing)) toast(`${person.name} removed from the project`);
                 }}
                 className={appButton("primary", "h-9 px-3.5")}
               >

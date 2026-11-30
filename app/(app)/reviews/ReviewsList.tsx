@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { LoaderCircle, Plus } from "lucide-react";
+import { CircleAlert, LoaderCircle, Plus } from "lucide-react";
 import { useState } from "react";
 import { useApp } from "@/components/app/AppContext";
 import { EmptyState, FileTile, FilterTabs, PageBody, PageIntro, Pagination, SearchField } from "@/components/app/kit";
 import { Person, ResultsSummary, StatusPill, appButton, docName, shortDate, surface } from "@/components/app/ui";
-import { isExported, type Review } from "@/lib/data";
+import { type Review } from "@/lib/data";
 
 const PAGE_SIZE = 10;
 
@@ -17,8 +17,9 @@ const PAGE_SIZE = 10;
 const FILTERS = [
   { key: "all", label: "All", test: () => true },
   { key: "running", label: "Checking", test: (r: Review) => r.status === "Running" },
-  { key: "ready", label: "Ready to export", test: (r: Review) => r.status === "Complete" && !isExported(r) },
-  { key: "exported", label: "Exported", test: (r: Review) => r.status === "Complete" && isExported(r) },
+  { key: "ready", label: "Ready to export", test: (r: Review) => r.status === "Complete" && !r.exported },
+  { key: "exported", label: "Exported", test: (r: Review) => r.status === "Complete" && r.exported },
+  { key: "failed", label: "Failed", test: (r: Review) => r.status === "Failed" },
 ] as const;
 type FilterKey = (typeof FILTERS)[number]["key"];
 
@@ -30,10 +31,12 @@ function summarise(reviews: Review[], archived: number) {
   const tail = archived > 0 ? ` Finished reviews are in the archive.` : "";
   if (reviews.length === 0) return `Nothing in progress. Start a review and the results will show up here.${tail}`;
   const running = reviews.filter((r) => r.status === "Running").length;
-  const ready = reviews.filter((r) => r.status === "Complete" && !isExported(r)).length;
+  const ready = reviews.filter((r) => r.status === "Complete" && !r.exported).length;
+  const failed = reviews.filter((r) => r.status === "Failed").length;
   const first = `${word(reviews.length)} ${reviews.length === 1 ? "review" : "reviews"} in progress.`;
   if (running > 0) return `${first} ${word(running)} ${running === 1 ? "is" : "are"} still being checked.${tail}`;
   if (ready > 0) return `${first} ${word(ready)} ${ready === 1 ? "is" : "are"} ready to export to the comment sheet.${tail}`;
+  if (failed > 0) return `${first} ${word(failed)} couldn’t be completed and need${failed === 1 ? "s" : ""} starting again.${tail}`;
   return `${first} All exported, ready to archive.${tail}`;
 }
 
@@ -136,13 +139,17 @@ export function ReviewsList() {
  * Phone:   file tile, name and type, then results and status on one line
  */
 function ReviewRow({ r }: { r: Review }) {
+  const { findPerson } = useApp();
   const running = r.status === "Running";
+  const failed = r.status === "Failed";
 
   const status = running ? (
     <StatusPill tone="blue" pulse>
       Checking
     </StatusPill>
-  ) : isExported(r) ? (
+  ) : failed ? (
+    <StatusPill tone="red">Failed</StatusPill>
+  ) : r.exported ? (
     <StatusPill tone="teal">Exported</StatusPill>
   ) : (
     <StatusPill tone="neutral">Ready to export</StatusPill>
@@ -152,6 +159,11 @@ function ReviewRow({ r }: { r: Review }) {
     <span className="inline-flex items-center gap-2 text-fg-muted">
       <LoaderCircle size={14} className="animate-spin text-[#1D4ED8] motion-reduce:animate-none" aria-hidden />
       In progress
+    </span>
+  ) : failed ? (
+    <span className="inline-flex items-center gap-2 text-fg-muted">
+      <CircleAlert size={14} className="text-high-fg" aria-hidden />
+      No findings
     </span>
   ) : (
     <ResultsSummary r={r} />
@@ -184,7 +196,7 @@ function ReviewRow({ r }: { r: Review }) {
       <span className="max-lg:hidden">{results}</span>
       <span className="max-lg:hidden">{status}</span>
       <span className="text-[13.5px] max-lg:hidden">
-        <Person id={r.reviewedBy} />
+        <Person person={findPerson(r.reviewedBy)} />
       </span>
       <span className="text-right text-[13.5px] text-fg-muted tabular-nums max-lg:hidden">{shortDate(r.createdAt)}</span>
     </Link>

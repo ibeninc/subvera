@@ -1,17 +1,10 @@
-// Content taken from the Subvera app mockups. Findings are illustrative sample data.
+// Types and pure helpers for the app, plus the illustrative sample content used by the marketing demo.
+// App data itself comes from the Subvera backend through lib/api.ts.
+
+/* ---------- Marketing demo content (landing page and scripted demo only) ---------- */
 
 export const SAMPLE_DOCUMENT = "Cross-Section Design Report Rev B.pdf";
 export const SAMPLE_PROJECT = "Sample Project A";
-/** Fixed "today" for the sample data, so relative dates render the same on server and client. */
-export const SAMPLE_TODAY = Date.UTC(2026, 9, 14);
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** The sample "today" in the "14 Oct 2026" form used across the data. */
-export function todayLabel() {
-  const d = new Date(SAMPLE_TODAY);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-}
 
 /*
  * A review has three possible results per requirement. There is no severity and no status:
@@ -89,58 +82,6 @@ export const compliantChecks = [
 
 export const COMPLIANT_TOTAL = 38;
 
-/* ---------- Standards library ---------- */
-
-export const operators = ["TotalEnergies", "BP"] as const;
-export type Operator = (typeof operators)[number];
-
-export type Standard = {
-  id: string;
-  desc: string;
-  /** "Industry" standards apply to every project; operator specifications only to that operator's projects. */
-  owner: "Industry" | Operator;
-  /** A placeholder entry until the operator's specification has been supplied and loaded. */
-  sample?: boolean;
-};
-
-export const standardsLibrary: Standard[] = [
-  { id: "API 17E", desc: "Subsea umbilicals", owner: "Industry" },
-  { id: "API 17L1", desc: "Ancillary equipment", owner: "Industry" },
-  { id: "TotalEnergies umbilical spec", desc: "Company specification for umbilical systems", owner: "TotalEnergies", sample: true },
-  { id: "TotalEnergies ancillaries spec", desc: "Company specification for ancillary equipment", owner: "TotalEnergies", sample: true },
-  { id: "BP umbilical spec", desc: "Company specification for umbilical systems", owner: "BP", sample: true },
-  { id: "BP ancillaries spec", desc: "Company specification for ancillary equipment", owner: "BP", sample: true },
-];
-
-/** The standards a project can check against: every industry standard plus its operator's own specifications. */
-export function standardsFor(operator: Operator | null) {
-  return standardsLibrary.filter((s) => s.owner === "Industry" || s.owner === operator);
-}
-
-/* ---------- Review wizard ---------- */
-
-export const documentCategories: Record<string, string[]> = {
-  Design: ["Design report", "Cross-section design report", "Fatigue analysis report", "Installation analysis report"],
-  Procurement: ["Material specification", "Purchase specification", "Supplier data book"],
-  Fabrication: ["Fabrication procedure", "Welding procedure specification", "Inspection and test plan"],
-  "Qualification and testing": ["Qualification test procedure", "FAT procedure", "Test report"],
-  "Storage and installation": ["Storage procedure", "Load-out procedure", "Installation procedure"],
-};
-
-export const umbilicalScope = [
-  { key: "type", title: "Umbilical type", options: ["Dynamic", "Static"] },
-  {
-    key: "construction",
-    title: "Umbilical construction",
-    options: ["Armoured", "Extruded inner sheath", "Extruded outer sheath", "Inner rovings", "Outer rovings"],
-  },
-  {
-    key: "components",
-    title: "Umbilical components",
-    options: ["Steel tubes", "Thermoplastic hoses", "Electrical cables (LV)", "Electrical cables (MV)", "Fibre optic cables"],
-  },
-] as const;
-
 export const projectPhases = [
   { title: "Design phase", options: ["Umbilical design", "Component design", "Ancillaries design"] },
   { title: "Procurement phase", options: ["Component procurement", "Ancillaries procurement"] },
@@ -166,281 +107,224 @@ export const projectPhases = [
   },
 ];
 
-export const wizardSteps = ["Document", "Umbilical scope", "Project scope", "Standards and upload", "Review"];
-
-/** What the progress screen shows while a review runs: one step per standard. */
-export function progressSteps(standards: string[]) {
-  return [
-    "Reading and structuring the document",
-    "Selecting requirements for your project scope",
-    ...standards.map((s) => `Checking against ${s}`),
-    "Compiling findings",
-  ];
-}
-
-/* ---------- People and projects (illustrative sample data) ---------- */
-
+/** Initials, for the marketing demo's avatars. App users are identified by `UserId`. */
 export type MemberId = string;
 
-export type Person = { id: MemberId; name: string; email: string; role: string };
+/* ---------- Standards library ---------- */
 
-/** Everyone who has worked on a project, including people who have since left it. */
-export const people: Person[] = [
-  { id: "AB", name: "Alex Bennett", email: "alex.bennett@company.com", role: "Lead engineer" },
-  { id: "JK", name: "Jordan Kerr", email: "jordan.kerr@company.com", role: "Engineer" },
-  { id: "RM", name: "Riley Moss", email: "riley.moss@company.com", role: "Engineer" },
-  { id: "SO", name: "Sam Ortiz", email: "sam.ortiz@company.com", role: "Engineer" },
-  { id: "TN", name: "Taylor Nash", email: "taylor.nash@company.com", role: "Engineer" },
+/** Operators a project can be set to. Their specifications apply on top of the industry standards. */
+export const operators = ["TotalEnergies", "BP"] as const;
+
+/** An approved check-list loaded on the backend (GET /api/standards). */
+export type Standard = {
+  id: number;
+  standard: string;
+  edition: string;
+  /** "Industry" applies to every project; an operator name only to that operator's projects. */
+  owner: string;
+  items: number;
+};
+
+/** The standards a project can check against: every industry standard plus its operator's own specifications. */
+export function standardsFor(standards: Standard[], operator: string | null) {
+  return standards.filter((s) => s.owner === "Industry" || s.owner === operator);
+}
+
+/* ---------- Review wizard (controlled metadata from GET /api/metadata/...) ---------- */
+
+export type DocumentCategory = { tag: string; label: string; types: { tag: string; label: string }[] };
+
+export type MetadataGroup = {
+  key: string;
+  label: string;
+  required: boolean;
+  options: { label: string; tag: string }[];
+  /** Tags the server adds itself: ALL_* and anything not highlighted in the workbook. Never shown as options. */
+  automatic: string[];
+};
+
+export type DocumentTypeInfo = {
+  tag: string;
+  label: string;
+  category: { tag: string; label: string };
+  groups: MetadataGroup[];
+  canStart: boolean;
+  blockedReason: string | null;
+};
+
+/*
+ * The wizard only shows a scope step when the document type has something for the user to pick there.
+ * Everything else is added by the server, so a type with no options goes straight to standards and upload.
+ */
+export const SCOPE_STEPS: { title: string; groups: string[] }[] = [
+  { title: "Umbilical scope", groups: ["umbilical_type", "umbilical_components"] },
+  { title: "Project phase", groups: ["project_phase"] },
+  { title: "Analysis scope", groups: ["analysis_scope"] },
+  { title: "Termination and ancillary scope", groups: ["ancillary_scope"] },
+  { title: "Installation scope", groups: ["installation_scope"] },
 ];
 
-export const findPerson = (id?: MemberId) => people.find((p) => p.id === id);
+/** The scope steps this document type needs, each with only the groups that have options. */
+export function scopeStepsFor(info: DocumentTypeInfo | null) {
+  if (!info) return [];
+  return SCOPE_STEPS.map((s) => ({ title: s.title, groups: info.groups.filter((g) => s.groups.includes(g.key) && g.options.length > 0) })).filter(
+    (s) => s.groups.length > 0,
+  );
+}
 
-/** The signed-in engineer. */
-export const ME: MemberId = "AB";
+/** Step titles in order: Document, the scope steps this type needs, then Standards and upload and Review. */
+export function wizardSteps(info: DocumentTypeInfo | null) {
+  return ["Document", ...scopeStepsFor(info).map((s) => s.title), "Standards and upload", "Review"];
+}
+
+/** The stages the backend reports in `stage` while a review runs, in order. */
+export function progressSteps(standards: string[]) {
+  return ["Reading and structuring the document", `Checking against ${standards.join(", ")}`, "Compiling findings"];
+}
+
+/* ---------- People and projects ---------- */
+
+export type UserId = number;
+
+export type Person = {
+  id: UserId;
+  name: string;
+  email: string;
+  initials: string;
+  jobTitle: string;
+  /** "admin" can manage projects and members; everyone else is "engineer". */
+  role: "admin" | "engineer";
+  /** Subvera staff who manage the tagging and check-lists every organisation shares. */
+  superadmin: boolean;
+};
+
+/* ---------- Tagging releases (super admin) ---------- */
+
+export type TaggingFile = {
+  id: number;
+  name: string;
+  /** The master workbook holds the full lists; workflow workbooks hold one document type per sheet. */
+  kind: "master" | "workflow";
+  sheets: string[];
+  sha256: string;
+  sizeBytes: number;
+};
+
+/** One complete set of tagging. Uploads make a draft; publishing makes it live; the old one is kept for rollback. */
+export type TaggingRelease = {
+  id: number;
+  status: "draft" | "active" | "superseded";
+  baseReleaseId: number | null;
+  createdAt: string;
+  createdBy: { id: UserId; name: string } | null;
+  publishedAt: string | null;
+  publishedBy: { id: UserId; name: string } | null;
+  files: TaggingFile[];
+  hasMaster: boolean;
+  counts: { documentTypes: number; values: number };
+  /** What changed against the release it was based on, and what to know before publishing. */
+  summary: {
+    added?: { tag: string; label: string }[];
+    removed?: { tag: string; label: string; reason: string | null }[];
+    changed?: { tag: string; label: string; changes: string[] }[];
+    master?: "added" | "changed";
+    warnings?: string[];
+    note?: string;
+  };
+};
+
+export type TaggingOverview = { active: TaggingRelease | null; drafts: TaggingRelease[]; history: TaggingRelease[] };
 
 export const SEATS = 5;
 
 export type Project = {
-  id: string;
+  id: number;
   name: string;
-  operator: Operator | null;
+  /** The client's own project number. Optional. */
+  number: string | null;
+  operator: string | null;
   /** Pre-selected when someone starts a review on this project. */
   standards: string[];
-  members: MemberId[];
+  members: UserId[];
   /** People who have left the project. Their names stay on the reviews they did. */
-  former: MemberId[];
+  former: UserId[];
 };
-
-export const sampleProjects: Project[] = [
-  {
-    id: "p-a",
-    name: SAMPLE_PROJECT,
-    operator: "TotalEnergies",
-    standards: ["API 17E", "API 17L1", "TotalEnergies umbilical spec"],
-    members: ["AB", "JK", "RM"],
-    former: ["SO"],
-  },
-  {
-    id: "p-b",
-    name: "Sample Project B",
-    operator: "BP",
-    standards: ["API 17E", "BP umbilical spec"],
-    members: ["AB", "TN"],
-    former: [],
-  },
-];
 
 /* ---------- Reviews ---------- */
 
 export type FindingKind = "non-compliant" | "missing" | "compliant";
 
 export type Finding = {
-  id: string;
+  id: number;
   kind: FindingKind;
   title: string;
-  detail?: string;
+  detail: string;
   standard: string;
   section: string;
   clause: string;
   location: string;
-  /** The engineer's comment, carried into the comment sheet export. */
-  comment?: string;
+  /** The engineer's note, carried into the comment sheet export. */
+  comment: string | null;
+  /** Non-compliant and missing findings only: whether it goes into the comment sheet. Null until decided. */
+  commentSheet: CommentSheetChoice | null;
 };
+
+export type CommentSheetChoice = "include" | "exclude";
+
+/** Non-compliant and missing findings still waiting for an include or exclude decision. */
+export const undecided = (findings: Finding[]) => findings.filter((f) => f.kind !== "compliant" && !f.commentSheet);
+
+/** The findings that go into the comment sheet. Reviews archived before decisions existed keep every issue. */
+export const inCommentSheet = (findings: Finding[]) => findings.filter((f) => f.kind !== "compliant" && f.commentSheet !== "exclude");
 
 export type ActivityKind = "Comment sheet exported" | "PDF report downloaded" | "Archived" | "Reopened" | "Reviewer changed";
 
-export type Activity = { kind: ActivityKind; when: string; by: MemberId };
+/** `when` is an ISO timestamp. */
+export type Activity = { kind: ActivityKind; when: string; by: UserId | null };
 
+/*
+ * Running while the backend checks it, Complete once results are in, Archived once the engineer has finished
+ * with it, Failed when the check couldn't produce a trustworthy result (no findings are shown then).
+ */
+export type ReviewStatus = "Running" | "Complete" | "Archived" | "Failed";
+
+/** A review as the list endpoint returns it. Dates are ISO timestamps. */
 export type Review = {
-  id: string;
-  projectId: string;
+  id: number;
+  projectId: number;
   document: string;
   docType: string;
   standards: string[];
-  /** Running while Subvera checks it, Complete once results are in, Archived once the engineer has finished with it. */
-  status: "Running" | "Complete" | "Archived";
-  createdAt: string;
+  status: ReviewStatus;
+  /** What the job is doing while Running. */
+  stage: string | null;
+  /** Why it failed, when Failed. */
+  error: string | null;
   /** The one engineer responsible for the review. */
-  reviewedBy: MemberId;
-  archivedAt?: string;
-  /** Total compliant checks (only a sample is listed in `findings`). */
-  compliantTotal: number;
-  findings: Finding[];
-  /** Exports, archiving and reopening, newest first. */
-  activity: Activity[];
+  reviewedBy: UserId;
+  createdAt: string;
+  completedAt: string | null;
+  archivedAt: string | null;
+  /** Who archived it. Null while it isn't archived. */
+  archivedBy: UserId | null;
+  /** The PDF, extracted text and findings were deleted after the 30-day retention period. */
+  contentDeleted: boolean;
+  counts: Record<FindingKind, number>;
+  /** Whether the comment sheet has been exported since the review was last reopened. */
+  exported: boolean;
 };
 
-const sampleFindings: Finding[] = [
-  ...nonCompliant.map((f, i) => ({ id: `nc-${i + 1}`, kind: "non-compliant" as const, ...f })),
-  ...missingInfo.map(({ expected, ...f }, i) => ({ id: `mi-${i + 1}`, kind: "missing" as const, ...f, location: expected })),
-  ...compliantChecks.map((f, i) => ({ id: `ok-${i + 1}`, kind: "compliant" as const, ...f })),
-];
-
-export const sampleReviews: Review[] = [
-  {
-    id: "r-104",
-    projectId: "p-a",
-    document: SAMPLE_DOCUMENT,
-    docType: "Cross-section design report",
-    standards: ["API 17E", "API 17L1"],
-    status: "Complete",
-    createdAt: "14 Oct 2026",
-    reviewedBy: "AB",
-    compliantTotal: COMPLIANT_TOTAL,
-    findings: sampleFindings.map((f) =>
-      f.id === "nc-1" ? { ...f, comment: "Supplier to re-run the installation analysis or justify the higher utilisation." } : f,
-    ),
-    activity: [],
-  },
-  {
-    id: "r-103",
-    projectId: "p-a",
-    document: "Fatigue Analysis Report Rev A.pdf",
-    docType: "Fatigue analysis report",
-    standards: ["API 17E"],
-    status: "Complete",
-    createdAt: "9 Oct 2026",
-    reviewedBy: "JK",
-    compliantTotal: 41,
-    findings: [
-      {
-        id: "nc-1",
-        kind: "non-compliant",
-        title: "Stress concentration factor not justified",
-        detail: "An SCF of 1.0 is used at the bend stiffener interface with no supporting reference.",
-        standard: "API 17E",
-        section: "7.3",
-        clause: "7.3.2",
-        location: "Section 4.2, p. 14",
-        comment: "Provide the reference for the SCF used, or apply a value from the design basis.",
-      },
-      {
-        id: "mi-1",
-        kind: "missing",
-        title: "Fatigue safety factor",
-        detail: "The fatigue results are reported without the design fatigue factor used.",
-        standard: "API 17E",
-        section: "7.4",
-        clause: "7.4.1",
-        location: "Fatigue assessment, Section 5",
-      },
-    ],
-    activity: [{ kind: "Comment sheet exported", when: "10 Oct 2026", by: "JK" }],
-  },
-  {
-    id: "r-102",
-    projectId: "p-a",
-    document: "Umbilical FAT Procedure Rev C.pdf",
-    docType: "FAT procedure",
-    standards: ["API 17E", "API 17L1", "TotalEnergies umbilical spec"],
-    status: "Archived",
-    createdAt: "29 Sep 2026",
-    reviewedBy: "RM",
-    archivedAt: "2 Oct 2026",
-    compliantTotal: 52,
-    findings: [
-      {
-        id: "mi-1",
-        kind: "missing",
-        title: "Hydrostatic test hold duration",
-        detail: "A test pressure is given for the steel tubes, but no hold time is stated.",
-        standard: "API 17E",
-        section: "9.2",
-        clause: "9.2.3",
-        location: "Testing requirements, Section 6",
-        comment: "State the hold time for the steel tube hydrostatic test.",
-      },
-    ],
-    activity: [
-      { kind: "Archived", when: "2 Oct 2026", by: "RM" },
-      { kind: "PDF report downloaded", when: "2 Oct 2026", by: "RM" },
-      { kind: "Comment sheet exported", when: "1 Oct 2026", by: "RM" },
-    ],
-  },
-  {
-    id: "r-101",
-    projectId: "p-a",
-    document: "Installation Analysis Report Rev A.pdf",
-    docType: "Installation analysis report",
-    standards: ["API 17E", "API 17L1"],
-    status: "Archived",
-    createdAt: "18 Sep 2026",
-    reviewedBy: "SO",
-    archivedAt: "21 Sep 2026",
-    compliantTotal: 33,
-    findings: [
-      {
-        id: "nc-1",
-        kind: "non-compliant",
-        title: "Vessel motion data not referenced",
-        detail: "The installation analysis uses vessel RAOs without stating their source or revision.",
-        standard: "API 17E",
-        section: "8.2",
-        clause: "8.2.1",
-        location: "Section 3.1, p. 9",
-        comment: "Reference the vessel RAO source and revision.",
-      },
-      {
-        id: "mi-1",
-        kind: "missing",
-        title: "Weather window criteria",
-        detail: "Limiting sea states for installation are not stated.",
-        standard: "API 17E",
-        section: "8.3",
-        clause: "8.3.4",
-        location: "Installation criteria, Section 4",
-      },
-    ],
-    activity: [
-      { kind: "Archived", when: "21 Sep 2026", by: "SO" },
-      { kind: "Comment sheet exported", when: "21 Sep 2026", by: "SO" },
-    ],
-  },
-  {
-    id: "r-201",
-    projectId: "p-b",
-    document: "Umbilical Design Basis Rev A.pdf",
-    docType: "Design report",
-    standards: ["API 17E", "BP umbilical spec"],
-    status: "Complete",
-    createdAt: "12 Oct 2026",
-    reviewedBy: "TN",
-    compliantTotal: 27,
-    findings: [
-      {
-        id: "mi-1",
-        kind: "missing",
-        title: "Design life not stated",
-        detail: "The design basis does not state the service life the umbilical is designed for.",
-        standard: "API 17E",
-        section: "5.1",
-        clause: "5.1.4",
-        location: "Design data, Section 2",
-      },
-    ],
-    activity: [],
-  },
-];
-
-export function counts(r: Pick<Review, "findings" | "compliantTotal">) {
-  return {
-    nonCompliant: r.findings.filter((f) => f.kind === "non-compliant").length,
-    missing: r.findings.filter((f) => f.kind === "missing").length,
-    compliant: r.compliantTotal,
-  };
-}
-
-/** "Rev B" from "Cross-Section Design Report Rev B.pdf". */
-export const revisionOf = (file: string) => /\bRev\s+(\w+)(?:\.pdf)?$/i.exec(file)?.[1];
+/** A single review with its findings and history (GET /api/reviews/<id>). */
+export type ReviewDetail = Review & { findings: Finding[]; activity: Activity[] };
 
 /** True when two file names are the same revision of the same document. */
 export const sameRevision = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Whether the comment sheet has been exported since the review was last reopened. */
-export function isExported(r: Pick<Review, "activity">) {
-  for (const a of r.activity) {
-    if (a.kind === "Comment sheet exported") return true;
-    if (a.kind === "Reopened") return false;
-  }
-  return false;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "14 Oct 2026" from an ISO timestamp, in the viewer's time zone. */
+export function formatDate(iso: string | null | undefined) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
