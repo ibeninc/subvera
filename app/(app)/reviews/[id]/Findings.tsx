@@ -253,9 +253,7 @@ function Results({ review }: { review: ReviewDetail }) {
                   <RotateCcw size={14} /> Reopen review
                 </button>
               </>
-            ) : (
-              <ReviewerPicker review={review} />
-            )
+            ) : undefined
           }
         />
 
@@ -263,8 +261,7 @@ function Results({ review }: { review: ReviewDetail }) {
           <div className="flex flex-col gap-5">
             {archived && (
               <p className="rounded-[10px] border-l-2 border-teal bg-teal-tint/40 px-4 py-3 text-[13.5px] leading-relaxed text-fg-muted">
-                Archived on {formatDate(review.archivedAt)}. The report is read-only. Reopen the review to change notes, comment sheet choices or
-                the reviewer.
+                Archived on {formatDate(review.archivedAt)}. The report is read-only. Reopen the review to change notes or comment sheet choices.
               </p>
             )}
 
@@ -416,38 +413,6 @@ function DecisionProgress({ done, total, included, excluded }: { done: number; t
         <div className={`h-full rounded-full transition-[width] duration-300 ${done === total ? "bg-teal" : "bg-navy"}`} style={{ width: `${(done / total) * 100}%` }} />
       </div>
     </div>
-  );
-}
-
-/** Hand the review over to another current project member. */
-function ReviewerPicker({ review }: { review: ReviewDetail }) {
-  const { project, setReviewer, findPerson, toast } = useApp();
-  const reviewer = findPerson(review.reviewedBy);
-  const left = !project.members.includes(review.reviewedBy);
-  return (
-    <label className="flex items-center gap-2 text-[13px] text-fg-subtle">
-      Reviewer
-      <span className="relative block">
-        <select
-          value={left ? "" : review.reviewedBy}
-          onChange={async (e) => {
-            const next = Number(e.target.value);
-            if (await setReviewer(review.id, next)) toast(`Handed over to ${findPerson(next)?.name}`);
-          }}
-          className="h-9 max-w-[220px] appearance-none rounded-[8px] bg-white pr-8 pl-2.5 text-[13.5px] font-medium text-navy ring-1 ring-edge outline-none transition-shadow hover:ring-navy/25 focus:ring-2 focus:ring-teal"
-        >
-          {left && <option value="">{reviewer?.name ?? "A former member"} (left the project)</option>}
-          {project.members.map((id) => (
-            <option key={id} value={id}>
-              {findPerson(id)?.name}
-            </option>
-          ))}
-        </select>
-        <svg aria-hidden viewBox="0 0 16 16" className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-fg-subtle">
-          <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
-    </label>
   );
 }
 

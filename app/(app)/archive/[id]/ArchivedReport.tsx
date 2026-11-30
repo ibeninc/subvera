@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Archive, Download, FileSpreadsheet, LoaderCircle, RotateCcw, UserRound } from "lucide-react";
+import { Archive, Download, FileSpreadsheet, ListChecks, LoaderCircle, Play, RotateCcw, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useApp, useReview } from "@/components/app/AppContext";
 import { Dialog, PageBody, PageIntro, SectionTitle } from "@/components/app/kit";
@@ -149,6 +149,10 @@ function Report({ review }: { review: ReviewDetail }) {
                         <FileSpreadsheet size={12} />
                       ) : a.kind === "Reviewer changed" ? (
                         <UserRound size={12} />
+                      ) : a.kind === "Review started" ? (
+                        <Play size={11} />
+                      ) : a.kind === "Findings reviewed" ? (
+                        <ListChecks size={12} />
                       ) : (
                         <Download size={12} />
                       )}
@@ -161,15 +165,6 @@ function Report({ review }: { review: ReviewDetail }) {
                     </span>
                   </li>
                 ))}
-                <li className="flex items-start gap-3 px-4 py-3 text-[13.5px]">
-                  <span className="mt-0.5 size-6 shrink-0 rounded-full bg-mist ring-1 ring-edge" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">Reviewed</span>
-                    <span className="mt-0.5 block text-[12.5px] text-fg-subtle">
-                      {shortDate(review.createdAt)}, by {reviewer?.name ?? "a former member"}
-                    </span>
-                  </span>
-                </li>
               </ol>
             </section>
           </aside>
@@ -199,7 +194,7 @@ function Report({ review }: { review: ReviewDetail }) {
             </>
           }
         >
-          It moves back to Reviews so you can change notes, what goes into the comment sheet, or the reviewer. Download the comment sheet again
+          It moves back to Reviews so you can change notes or what goes into the comment sheet. Download the comment sheet again
           after you archive it, so the project comment sheet matches. The reopening is recorded in the report&rsquo;s history.
         </Dialog>
       )}

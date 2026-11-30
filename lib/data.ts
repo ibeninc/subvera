@@ -277,7 +277,14 @@ export const undecided = (findings: Finding[]) => findings.filter((f) => f.kind 
 /** The findings that go into the comment sheet. Reviews archived before decisions existed keep every issue. */
 export const inCommentSheet = (findings: Finding[]) => findings.filter((f) => f.kind !== "compliant" && f.commentSheet !== "exclude");
 
-export type ActivityKind = "Comment sheet exported" | "PDF report downloaded" | "Archived" | "Reopened" | "Reviewer changed";
+export type ActivityKind =
+  | "Review started"
+  | "Findings reviewed"
+  | "Comment sheet exported"
+  | "PDF report downloaded"
+  | "Archived"
+  | "Reopened"
+  | "Reviewer changed";
 
 /** `when` is an ISO timestamp. */
 export type Activity = { kind: ActivityKind; when: string; by: UserId | null };
@@ -307,10 +314,12 @@ export type Review = {
   stage: string | null;
   /** Why it failed, when Failed. */
   error: string | null;
-  /** The one engineer responsible for the review. */
+  /** Who has the review now: whoever started it, then whoever last made a decision or note. Set by the server. */
   reviewedBy: UserId;
   createdAt: string;
   completedAt: string | null;
+  /** The last change: started, check finished, a decision or note, archived or reopened. */
+  updatedAt: string;
   archivedAt: string | null;
   /** Who archived it. Null while it isn't archived. */
   archivedBy: UserId | null;

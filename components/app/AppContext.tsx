@@ -72,7 +72,6 @@ type Ctx = {
   updateFinding: (reviewId: number, findingId: number, patch: { comment?: string; commentSheet?: CommentSheetChoice | null }) => Promise<boolean>;
   /** Includes every non-compliant and missing finding that has no decision yet. */
   includeRemaining: (reviewId: number) => Promise<boolean>;
-  setReviewer: (reviewId: number, reviewer: UserId) => Promise<boolean>;
   archiveReview: (id: number) => Promise<boolean>;
   reopenReview: (id: number) => Promise<boolean>;
   exportCommentSheet: (review: Review) => Promise<boolean>;
@@ -306,12 +305,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
             method: "PATCH",
             json: patch,
           });
+          // Whoever decides or notes a finding becomes the reviewer, as the server records it.
+          const stamp = { reviewedBy: session.me.id, updatedAt: new Date().toISOString() };
+          setReviews((rs) => rs.map((r) => (r.id === reviewId ? { ...r, ...stamp } : r)));
           setDetails((d) => {
             const r = d[reviewId];
-            return r ? { ...d, [reviewId]: { ...r, findings: r.findings.map((f) => (f.id === findingId ? finding : f)) } } : d;
+            return r ? { ...d, [reviewId]: { ...r, ...stamp, findings: r.findings.map((f) => (f.id === findingId ? finding : f)) } } : d;
           });
         }),
-      setReviewer: (reviewId, reviewer) => reviewAction(reviewId, "", "PATCH", { reviewedBy: reviewer }),
       includeRemaining: (id) => reviewAction(id, "/include-remaining", "POST"),
       archiveReview: (id) => reviewAction(id, "/archive", "POST"),
       reopenReview: (id) => reviewAction(id, "/reopen", "POST"),
