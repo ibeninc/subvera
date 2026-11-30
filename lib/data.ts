@@ -292,7 +292,12 @@ export type ReviewStatus = "Running" | "Complete" | "Archived" | "Failed";
 export type Review = {
   id: number;
   projectId: number;
+  /** The uploaded file name. */
   document: string;
+  /** The file name without the extension and revision, e.g. "Calculation - Steel Tube WT". */
+  title: string;
+  /** The revision read from the end of the file name ("2", "W5", "B"), or "" when it has none. */
+  revision: string;
   docType: string;
   standards: string[];
   /** Pages with no readable text (scanned images). They weren't checked. */

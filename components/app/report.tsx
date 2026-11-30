@@ -1,7 +1,7 @@
 "use client";
 
 import { useApp } from "@/components/app/AppContext";
-import { ClauseRef, KindIcon, docName, surface } from "@/components/app/ui";
+import { ClauseRef, KindIcon, surface } from "@/components/app/ui";
 import { Logo } from "@/components/ui/Logo";
 import { formatDate, unreadableNote, type Finding, type Project, type Review, type ReviewDetail } from "@/lib/data";
 
@@ -51,7 +51,8 @@ export function ReportPaper({ review, project }: { review: ReviewDetail; project
 
       <h2 className="mt-7 text-[24px] font-semibold tracking-[-0.02em]">Findings report</h2>
       <p className="mt-1.5 text-[14px] leading-relaxed text-fg-muted">
-        {docName(review.document)}, {review.docType.toLowerCase()}, checked against {review.standards.join(", ")}.
+        {review.title}
+        {review.revision && `, revision ${review.revision}`}, {review.docType.toLowerCase()}, checked against {review.standards.join(", ")}.
       </p>
 
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-3">

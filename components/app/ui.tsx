@@ -153,9 +153,21 @@ export function shortDate(iso: string | null | undefined) {
   return d.getFullYear() === now.getFullYear() ? full.replace(/ \d{4}$/, "") : full;
 }
 
-/** Drops the file extension for display; the full name stays in the title attribute. */
+/** Drops the file extension, for download names. Screens show the review's title and revision instead. */
 export function docName(file: string) {
   return file.replace(/\.pdf$/i, "");
+}
+
+/** The document title with its revision tag. The title truncates on wide screens; hover shows the file name. */
+export function DocTitle({ r, className = "" }: { r: { document: string; title: string; revision: string }; className?: string }) {
+  return (
+    <span title={r.document} className={`flex min-w-0 items-center gap-2 ${className}`}>
+      <span className="leading-snug font-medium underline-offset-4 group-hover:underline lg:truncate">{r.title}</span>
+      {r.revision && (
+        <span className="shrink-0 rounded-[5px] bg-navy/[0.06] px-1.5 py-0.5 text-[11.5px] font-medium text-fg-muted">Rev {r.revision}</span>
+      )}
+    </span>
+  );
 }
 
 export function kindLabel(kind: FindingKind) {

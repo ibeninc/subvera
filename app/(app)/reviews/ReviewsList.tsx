@@ -5,7 +5,7 @@ import { CircleAlert, LoaderCircle, Plus } from "lucide-react";
 import { useState } from "react";
 import { useApp } from "@/components/app/AppContext";
 import { EmptyState, FileTile, FilterTabs, PageBody, PageIntro, Pagination, SearchField } from "@/components/app/kit";
-import { Person, ResultsSummary, StatusPill, appButton, docName, shortDate, surface } from "@/components/app/ui";
+import { Person, ResultsSummary, StatusPill, appButton, DocTitle, shortDate, surface } from "@/components/app/ui";
 import { type Review } from "@/lib/data";
 
 const PAGE_SIZE = 10;
@@ -177,9 +177,7 @@ function ReviewRow({ r }: { r: Review }) {
       <span className="col-span-2 flex min-w-0 items-center gap-3.5 lg:col-span-1">
         <FileTile />
         <span className="min-w-0">
-          <span title={r.document} className="block leading-snug font-medium underline-offset-4 group-hover:underline lg:truncate">
-            {docName(r.document)}
-          </span>
+          <DocTitle r={r} />
           <span className="mt-0.5 block text-[13px] text-fg-subtle lg:truncate">
             {r.docType}, {r.standards.join(", ")}
             <span className="lg:hidden">, {shortDate(r.createdAt) === "Today" ? "today" : shortDate(r.createdAt)}</span>

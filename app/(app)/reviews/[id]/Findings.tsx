@@ -6,7 +6,7 @@ import { Archive, Check, CircleAlert, LoaderCircle, RotateCcw, X } from "lucide-
 import { useEffect, useMemo, useState } from "react";
 import { useApp, useReview } from "@/components/app/AppContext";
 import { EmptyState, FilterTabs, PageBody, PageIntro, SearchField, SectionTitle } from "@/components/app/kit";
-import { Card, ClauseRef, KindDot, KindText, PageHeader, appButton, docName, kindLabel, surface } from "@/components/app/ui";
+import { Card, ClauseRef, KindDot, KindText, PageHeader, appButton, kindLabel, surface } from "@/components/app/ui";
 import {
   formatDate,
   progressSteps,
@@ -235,8 +235,8 @@ function Results({ review }: { review: ReviewDetail }) {
               <span aria-hidden> / </span>Findings
             </>
           }
-          title={docName(review.document)}
-          summary={`${review.docType}, checked against ${review.standards.join(", ")}.`}
+          title={review.title}
+          summary={`${review.revision ? `Revision ${review.revision}. ` : ""}${review.docType}, checked against ${review.standards.join(", ")}.`}
           actions={
             archived ? (
               <>

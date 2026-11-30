@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useApp, useReview } from "@/components/app/AppContext";
 import { Dialog, PageBody, PageIntro, SectionTitle } from "@/components/app/kit";
 import { ReportPaper, useReportActions } from "@/components/app/report";
-import { PageHeader, Person, appButton, docName, shortDate, surface } from "@/components/app/ui";
+import { PageHeader, Person, appButton, shortDate, surface } from "@/components/app/ui";
 import { formatDate, inCommentSheet, type ReviewDetail } from "@/lib/data";
 
 export function ArchivedReport() {
@@ -69,7 +69,7 @@ function Report({ review }: { review: ReviewDetail }) {
               Archive
             </Link>
             <span aria-hidden> / </span>
-            {docName(review.document)}
+            {review.title}
           </>
         }
         title="Findings report"

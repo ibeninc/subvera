@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { toggle, useApp } from "@/components/app/AppContext";
 import { Group, OptionTile, Section, Select, WizardStepper } from "@/components/app/form";
 import { FileTile, PageIntro, gutter } from "@/components/app/kit";
-import { appButton, docName, shortDate, surface } from "@/components/app/ui";
+import { appButton, shortDate, surface } from "@/components/app/ui";
 import { ApiError, api } from "@/lib/api";
 import {
   scopeStepsFor,
@@ -424,7 +424,7 @@ function UploadStep() {
                 href={existing.status === "Archived" ? `/archive/${existing.id}` : `/reviews/${existing.id}`}
                 className="font-medium text-navy underline underline-offset-4"
               >
-                Open {docName(existing.document)}
+                Open {existing.title}
               </Link>
               <span>Reviewing a newer revision? Upload that file instead.</span>
             </p>
