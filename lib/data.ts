@@ -263,7 +263,13 @@ export type Finding = {
   section: string;
   clause: string;
   location: string;
-  /** The engineer's note, carried into the comment sheet export. */
+  /** What the document states ("Not stated" for missing). Empty on findings made before these fields. */
+  documentSays: string;
+  /** The clause's requirement in one plain sentence. */
+  standardRequires: string;
+  /** What the engineer should confirm. */
+  check: string;
+  /** The engineer's note, for the review record. It isn't added to the comment sheet. */
   comment: string | null;
   /** Non-compliant and missing findings only: whether it goes into the comment sheet. Null until decided. */
   commentSheet: CommentSheetChoice | null;
@@ -274,7 +280,6 @@ export type CommentSheetChoice = "include" | "exclude";
 /** Non-compliant and missing findings still waiting for an include or exclude decision. */
 export const undecided = (findings: Finding[]) => findings.filter((f) => f.kind !== "compliant" && !f.commentSheet);
 
-/** The findings that go into the comment sheet. Reviews archived before decisions existed keep every issue. */
 /** The comment sheet rows in the exported order: non-compliant first, then missing information. */
 export const inCommentSheet = (findings: Finding[]) =>
   findings

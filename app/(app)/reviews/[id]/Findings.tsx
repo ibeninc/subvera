@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Archive, Check, CircleAlert, LoaderCircle, RotateCcw, X } from "lucide-react";
+import { Archive, Check, ChevronLeft, ChevronRight, CircleAlert, LoaderCircle, RotateCcw, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useApp, useReview } from "@/components/app/AppContext";
 import { EmptyState, FilterTabs, PageBody, PageIntro, SearchField, SectionTitle } from "@/components/app/kit";
@@ -253,11 +253,13 @@ function Results({ review }: { review: ReviewDetail }) {
               <Link href={archived ? "/archive" : "/reviews"} className="underline-offset-4 hover:text-navy hover:underline">
                 {archived ? "Archive" : "Reviews"}
               </Link>
-              <span aria-hidden> / </span>Findings
+              <span aria-hidden> / </span>
+              {review.title}
+              {review.revision && ` - Revision ${review.revision}`}
             </>
           }
-          title={review.title}
-          summary={`${review.revision ? `Revision ${review.revision}. ` : ""}${review.docType}, checked against ${review.standards.join(", ")}.`}
+          title="Findings"
+          summary={`${review.docType}, checked against ${review.standards.join(", ")}.`}
           actions={
             archived ? (
               <>
@@ -406,7 +408,9 @@ function Results({ review }: { review: ReviewDetail }) {
         </PageBody>
       </div>
 
-      {open && <FindingPanel key={open.id} review={review} finding={open} readOnly={archived} onClose={() => setOpenId(null)} />}
+      {open && (
+        <FindingPanel key={open.id} review={review} finding={open} readOnly={archived} onOpen={setOpenId} onClose={() => setOpenId(null)} />
+      )}
     </>
   );
 }
@@ -542,92 +546,197 @@ function NoteField({ review, f, readOnly }: { review: ReviewDetail; f: Finding; 
 
 /* ------------------------------------------------------------ detail panel */
 
-function FindingPanel({ review, finding, readOnly, onClose }: { review: ReviewDetail; finding: Finding; readOnly: boolean; onClose: () => void }) {
+/*
+ * One finding at a time. The previous and next arrows step through the non-compliant and missing findings
+ * in table order. The comment sheet decision saves when it's clicked, like the table; the note saves on
+ * Save and close or when moving to another finding.
+ */
+function FindingPanel({
+  review,
+  finding,
+  readOnly,
+  onOpen,
+  onClose,
+}: {
+  review: ReviewDetail;
+  finding: Finding;
+  readOnly: boolean;
+  onOpen: (id: number) => void;
+  onClose: () => void;
+}) {
   const { updateFinding, toast } = useApp();
   const [comment, setComment] = useState(finding.comment ?? "");
-  const saved = comment.trim() === (finding.comment ?? "");
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const unsaved = !readOnly && comment.trim() !== (finding.comment ?? "");
   const issue = finding.kind !== "compliant";
+  const flagged = review.findings.filter((f) => f.kind !== "compliant");
+  const at = flagged.findIndex((f) => f.id === finding.id);
+  const missing = finding.kind === "missing";
+  const structured = finding.documentSays || finding.standardRequires || finding.check;
+
+  async function saveNote() {
+    if (!unsaved) return true;
+    setSaving(true);
+    const ok = await updateFinding(review.id, finding.id, { comment: comment.trim() });
+    setSaving(false);
+    if (ok) toast(comment.trim() ? "Note saved" : "Note removed");
+    return ok;
+  }
+
+  async function move(step: number) {
+    const next = flagged[at + step];
+    if (next && (await saveNote())) onOpen(next.id);
+  }
+
+  const requestClose = () => (unsaved ? setConfirming(true) : onClose());
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && (unsaved ? setConfirming(true) : onClose());
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [unsaved, onClose]);
+
+  const arrow = (step: number, label: string, Icon: typeof ChevronLeft) => (
+    <button
+      type="button"
+      onClick={() => move(step)}
+      disabled={!flagged[at + step] || saving}
+      aria-label={label}
+      className="flex size-8 items-center justify-center rounded-[8px] ring-1 ring-edge transition-colors hover:bg-mist disabled:opacity-40 disabled:hover:bg-transparent"
+    >
+      <Icon size={16} />
+    </button>
+  );
 
   return (
     <div className="fixed inset-0 z-40 print:hidden" role="dialog" aria-modal="true" aria-label={finding.title}>
-      <button aria-label="Close" className="absolute inset-0 bg-navy/20" onClick={onClose} />
-      <aside className="absolute inset-y-0 right-0 flex w-[440px] max-w-full flex-col bg-white shadow-[-20px_0_60px_-20px_rgba(14,42,71,.35)]">
-        <div className="flex items-center justify-between border-b border-hairline px-5 py-3.5">
-          <span className="flex items-center gap-2 text-[12.5px] font-medium text-fg-muted">
+      <button aria-label="Close" className="absolute inset-0 bg-navy/20" onClick={requestClose} />
+      <aside className="absolute inset-y-0 right-0 flex w-[520px] max-w-full flex-col bg-white shadow-[-20px_0_60px_-20px_rgba(14,42,71,.35)]">
+        <div className="flex items-center gap-3 border-b border-hairline px-5 py-3.5">
+          <span className="flex items-center gap-2 text-[13px] font-medium">
             <KindDot kind={finding.kind} />
             {kindLabel(finding.kind)}
           </span>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex size-8 items-center justify-center rounded-[8px] hover:bg-mist">
+          {/* On the right, so the arrows stay put while the result label changes width. */}
+          {issue && at >= 0 && (
+            <span className="ml-auto flex items-center gap-3">
+              <span className="text-[12.5px] text-fg-subtle tabular-nums">
+                {at + 1} of {flagged.length} flagged
+              </span>
+              <span className="flex gap-1.5">
+                {arrow(-1, "Previous flagged finding", ChevronLeft)}
+                {arrow(1, "Next flagged finding", ChevronRight)}
+              </span>
+              <span className="h-5 w-px bg-hairline" aria-hidden />
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={requestClose}
+            aria-label="Close"
+            className={`flex size-8 items-center justify-center rounded-[8px] hover:bg-mist ${issue && at >= 0 ? "" : "ml-auto"}`}
+          >
             <X size={16} />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-5">
-          <h2 className="font-sans text-[18px] leading-snug font-semibold tracking-normal">{finding.title}</h2>
-          {finding.detail && <p className="mt-2 text-[14px] leading-[1.6] text-fg-muted">{finding.detail}</p>}
+          <h2 className="font-sans text-[19px] leading-snug font-semibold tracking-normal">{finding.title}</h2>
 
-          <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 rounded-[10px] bg-mist p-4 text-[13px]">
-            <div>
-              <dt className="text-fg-subtle">Standard</dt>
-              <dd className="mt-0.5 font-medium">{finding.standard}</dd>
-            </div>
-            <div>
-              <dt className="text-fg-subtle">Section and clause</dt>
-              <dd className="mt-0.5 font-medium">
-                {finding.section}, clause {finding.clause}
-              </dd>
-            </div>
-            <div className="col-span-2">
-              <dt className="text-fg-subtle">{finding.kind === "missing" ? "Where it is expected" : "Location in the document"}</dt>
-              <dd className="mt-0.5 font-medium">{finding.location}</dd>
-            </div>
-          </dl>
+          {structured ? (
+            <dl className="mt-4 flex flex-col gap-3.5 text-[14px] leading-[1.6]">
+              {[
+                ["Document says", finding.documentSays || (missing ? "Not stated" : "")],
+                ["Standard requires", finding.standardRequires],
+                ["Check", finding.check],
+              ]
+                .filter(([, v]) => v)
+                .map(([label, v]) => (
+                  <div key={label}>
+                    <dt className="text-[12.5px] font-semibold text-fg-muted">{label}</dt>
+                    <dd className="mt-0.5 text-fg">{v}</dd>
+                  </div>
+                ))}
+            </dl>
+          ) : (
+            finding.detail && <p className="mt-3 text-[14px] leading-[1.6] text-fg-muted">{finding.detail}</p>
+          )}
+
+          <div className="mt-5 rounded-[10px] bg-mist p-4 text-[13px]">
+            <p className="text-fg-subtle">Clause</p>
+            <p className="mt-1">
+              <ClauseRef standard={finding.standard} clause={finding.clause} />
+            </p>
+            {finding.section && <p className="mt-1.5 text-fg-muted">{finding.section}</p>}
+            <p className="mt-3.5 text-fg-subtle">{missing ? "Where it is expected" : "Location in the document"}</p>
+            <p className="mt-0.5 font-semibold">{finding.location}</p>
+          </div>
 
           {issue && (
-            <p className="mt-5 text-[13px] text-fg-muted">
-              <span className="font-semibold text-navy">Comment sheet: </span>
-              {finding.commentSheet === "exclude" ? "Excluded" : finding.commentSheet === "include" ? "Included" : "No decision yet"}
-            </p>
+            <div className="mt-5">
+              <p className="text-[13px] font-semibold">Comment sheet</p>
+              <div className="mt-2">
+                <CommentSheetChoice review={review} f={finding} readOnly={readOnly} />
+              </div>
+              <p className="mt-1.5 text-[12.5px] text-fg-subtle">Included findings go into the comment sheet with their finding, clause and location.</p>
+            </div>
           )}
 
           <label className="mt-5 block text-[13px]">
-              <span className="font-semibold">Note (optional)</span>
-              <span className="mt-0.5 block text-fg-subtle">For the review record. Notes aren’t added to the comment sheet.</span>
-              {readOnly ? (
-                <p className="mt-2 rounded-[8px] bg-mist px-3 py-2.5 text-[14px] leading-relaxed text-fg-muted">{finding.comment || "No note."}</p>
-              ) : (
-                <textarea
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  rows={5}
-                  placeholder="For example, waived on a previous project, or the correction you want from the supplier."
-                  className="mt-2 w-full resize-none rounded-[8px] bg-white px-3 py-2 text-[14px] ring-1 ring-edge outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-teal"
-                />
-              )}
-            </label>
+            <span className="font-semibold">Note</span> <span className="text-fg-subtle">(optional)</span>
+            <span className="mt-0.5 block text-fg-subtle">For the review record. Notes aren’t added to the comment sheet.</span>
+            {readOnly ? (
+              <p className="mt-2 rounded-[8px] bg-mist px-3 py-2.5 text-[14px] leading-relaxed text-fg-muted">{finding.comment || "No note."}</p>
+            ) : (
+              <textarea
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                rows={4}
+                maxLength={2000}
+                placeholder="For example, waived on a previous project, or discussed with the design team."
+                className="mt-2 w-full resize-y rounded-[8px] bg-white px-3 py-2 text-[14px] ring-1 ring-edge outline-none placeholder:text-fg-subtle focus:ring-2 focus:ring-teal"
+              />
+            )}
+          </label>
         </div>
 
-        {!readOnly && (
+        {confirming ? (
+          <div role="alertdialog" aria-label="Unsaved note" className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline bg-[#FDF3E1] px-5 py-3.5">
+            <p className="text-[13.5px] font-medium text-medium-fg">Your note hasn’t been saved.</p>
+            <span className="flex gap-2">
+              <button type="button" onClick={onClose} className={appButton("ghost", "px-3.5 py-2")}>
+                Discard it
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={async () => {
+                  if (await saveNote()) onClose();
+                }}
+                className={appButton("primary", "px-3.5 py-2")}
+              >
+                Save and close
+              </button>
+            </span>
+          </div>
+        ) : (
           <div className="flex justify-end gap-2 border-t border-hairline px-5 py-3.5">
-            <button type="button" onClick={onClose} className={appButton("ghost", "px-4 py-2")}>
+            <button type="button" onClick={requestClose} className={appButton("ghost", "px-4 py-2")}>
               Close
             </button>
-            <button
-              type="button"
-              disabled={saved}
-              onClick={async () => {
-                if (await updateFinding(review.id, finding.id, { comment: comment.trim() })) toast(comment.trim() ? "Note saved" : "Note removed");
-              }}
-              className={appButton("primary", "px-4 py-2")}
-            >
-              Save note
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  if (await saveNote()) onClose();
+                }}
+                className={appButton("primary", "px-4 py-2")}
+              >
+                Save and close
+              </button>
+            )}
           </div>
         )}
       </aside>
