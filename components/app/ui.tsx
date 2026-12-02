@@ -71,7 +71,8 @@ export function KindText({ kind, short }: { kind: FindingKind; short?: boolean }
 }
 
 /** The three result counts as a proportional bar with icons under it. */
-export function ResultsSummary({ r }: { r: Pick<Review, "counts"> }) {
+/** The results bar, with icon counts underneath, or words ("2 non-compliant · 3 missing · 5 compliant"). */
+export function ResultsSummary({ r, words }: { r: Pick<Review, "counts">; words?: boolean }) {
   const c = { nonCompliant: r.counts["non-compliant"], missing: r.counts.missing, compliant: r.counts.compliant };
   return (
     <span className="flex flex-col gap-2">
@@ -86,6 +87,17 @@ export function ResultsSummary({ r }: { r: Pick<Review, "counts"> }) {
             <span key={i} className={`h-full min-w-1.5 rounded-full ${s.cls}`} style={{ flexGrow: s.n }} />
           ))}
       </span>
+      {words ? (
+        <span className="text-[13px] leading-snug text-fg-muted tabular-nums">
+          {[
+            c.nonCompliant && `${c.nonCompliant} non-compliant`,
+            c.missing && `${c.missing} missing`,
+            `${c.compliant} compliant`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      ) : (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-fg-subtle tabular-nums">
         {c.nonCompliant > 0 && (
           <span className="inline-flex items-center gap-1.5" title="Non-compliant">
@@ -99,6 +111,7 @@ export function ResultsSummary({ r }: { r: Pick<Review, "counts"> }) {
         )}
         <span>{c.compliant} compliant</span>
       </span>
+      )}
     </span>
   );
 }
@@ -125,8 +138,9 @@ export function Person({ person, full }: { person?: PersonT; full?: boolean }) {
 }
 
 /** Small status pill with a dot; `pulse` for work that's still happening. */
-export function StatusPill({ tone, children, pulse }: { tone: "blue" | "teal" | "neutral" | "red"; children: ReactNode; pulse?: boolean }) {
+export function StatusPill({ tone, children, pulse }: { tone: "blue" | "teal" | "neutral" | "red" | "amber"; children: ReactNode; pulse?: boolean }) {
   const t = {
+    amber: ["bg-[#FDF3E1] text-medium-fg", "bg-medium-fg"],
     blue: ["bg-[#EEF3FF] text-[#1D4ED8]", "bg-[#1D4ED8]"],
     teal: ["bg-met-bg text-teal-dark", "bg-teal-dark"],
     neutral: ["bg-navy/[0.05] text-fg-muted", "bg-fg-subtle"],

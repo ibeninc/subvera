@@ -141,7 +141,8 @@ function Progress({ review }: { review: ReviewDetail }) {
 /** A failed review has no findings at all: a partial result is never shown as complete. */
 function FailedReview({ review }: { review: ReviewDetail }) {
   const router = useRouter();
-  const { cancelReview, toast } = useApp();
+  const { cancelReview, retryReview, toast } = useApp();
+  const [retrying, setRetrying] = useState(false);
   return (
     <>
       <PageHeader crumb={<Link href="/reviews">Reviews</Link>} title="Review not completed" />
@@ -154,7 +155,11 @@ function FailedReview({ review }: { review: ReviewDetail }) {
           {review.document}, {review.standards.join(", ")}
         </p>
         <p className="mt-5 rounded-[10px] bg-mist px-4 py-3 text-[14px] leading-relaxed text-fg-muted">{review.error ?? "The review stopped before it finished."}</p>
-        <p className="mt-4 text-[13px] text-fg-subtle">No findings were saved. Delete this review and start it again.</p>
+        <p className="mt-4 text-[13px] text-fg-subtle">
+          {review.canRetry
+            ? "No findings were saved. Subvera still has the file, so you can run the check again."
+            : "No findings were saved. Delete this review and start it again."}
+        </p>
         <div className="mt-5 flex gap-2">
           <button
             type="button"
@@ -167,9 +172,25 @@ function FailedReview({ review }: { review: ReviewDetail }) {
           >
             Delete review
           </button>
-          <Link href="/reviews/new" className={appButton("primary", "px-4 py-2")}>
-            Start a new review
-          </Link>
+          {review.canRetry ? (
+            <button
+              type="button"
+              disabled={retrying}
+              aria-busy={retrying}
+              onClick={async () => {
+                setRetrying(true);
+                if (await retryReview(review.id)) toast("Checking the document again");
+                else setRetrying(false);
+              }}
+              className={appButton("primary", "px-4 py-2")}
+            >
+              {retrying ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <RotateCcw size={14} />} Retry check
+            </button>
+          ) : (
+            <Link href="/reviews/new" className={appButton("primary", "px-4 py-2")}>
+              Start a new review
+            </Link>
+          )}
         </div>
       </div>
     </>

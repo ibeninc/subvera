@@ -332,6 +332,10 @@ export type Review = {
   counts: Record<FindingKind, number>;
   /** Whether the comment sheet has been exported since the review was last reopened. */
   exported: boolean;
+  /** Non-compliant and missing findings with a comment sheet decision. */
+  decided: number;
+  /** A failed review that still has its file, so the check can run again without a new upload. */
+  canRetry: boolean;
 };
 
 /** A single review with its findings and history (GET /api/reviews/<id>). */

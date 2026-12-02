@@ -76,6 +76,8 @@ type Ctx = {
   reopenReview: (id: number) => Promise<boolean>;
   /** The comment sheet as Excel (the client's template) or CSV. Same rows either way. */
   exportCommentSheet: (review: Review, format?: "xlsx" | "csv") => Promise<boolean>;
+  /** Check a failed review again with the file it still has. */
+  retryReview: (id: number) => Promise<boolean>;
   downloadReport: (review: Review) => Promise<boolean>;
 
   signOut: () => void;
@@ -306,15 +308,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
             method: "PATCH",
             json: patch,
           });
-          // Whoever decides or notes a finding becomes the reviewer, as the server records it.
-          const stamp = { reviewedBy: session.me.id, updatedAt: new Date().toISOString() };
-          setReviews((rs) => rs.map((r) => (r.id === reviewId ? { ...r, ...stamp } : r)));
           setDetails((d) => {
             const r = d[reviewId];
-            return r ? { ...d, [reviewId]: { ...r, ...stamp, findings: r.findings.map((f) => (f.id === findingId ? finding : f)) } } : d;
+            return r ? { ...d, [reviewId]: { ...r, findings: r.findings.map((f) => (f.id === findingId ? finding : f)) } } : d;
           });
+          // The server also moved the reviewer, the last change and the decided count. Pick those up.
+          await loadReview(reviewId);
         }),
       includeRemaining: (id) => reviewAction(id, "/include-remaining", "POST"),
+      retryReview: (id) => reviewAction(id, "/retry", "POST"),
       archiveReview: (id) => reviewAction(id, "/archive", "POST"),
       reopenReview: (id) => reviewAction(id, "/reopen", "POST"),
       // Each export is recorded on the server, so reload the review to pick up its history.

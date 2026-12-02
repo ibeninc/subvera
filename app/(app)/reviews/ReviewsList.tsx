@@ -1,48 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { CircleAlert, LoaderCircle, Plus } from "lucide-react";
+import { ChevronRight, LoaderCircle, Plus } from "lucide-react";
 import { useState } from "react";
 import { useApp } from "@/components/app/AppContext";
 import { EmptyState, FileTile, FilterTabs, PageBody, PageIntro, Pagination, SearchField } from "@/components/app/kit";
-import { Person, ResultsSummary, StatusPill, appButton, DocTitle, shortDate, surface } from "@/components/app/ui";
+import { DocTitle, Person, ResultsSummary, StatusPill, appButton, shortDate, surface } from "@/components/app/ui";
 import { type Review } from "@/lib/data";
 
 const PAGE_SIZE = 10;
 
 /*
- * Reviews in progress: checking, ready to export, or exported and waiting to be archived.
- * Subvera doesn't track findings once they're out; that happens in the project comment sheet.
+ * Reviews in progress: being checked, waiting for the engineer's decisions, or failed. Finished reviews
+ * are archived and live on the archive page.
  */
 const FILTERS = [
   { key: "all", label: "All", test: () => true },
   { key: "running", label: "Checking", test: (r: Review) => r.status === "Running" },
-  { key: "ready", label: "Ready to export", test: (r: Review) => r.status === "Complete" && !r.exported },
-  { key: "exported", label: "Exported", test: (r: Review) => r.status === "Complete" && r.exported },
+  { key: "review", label: "To review", test: (r: Review) => r.status === "Complete" },
   { key: "failed", label: "Failed", test: (r: Review) => r.status === "Failed" },
 ] as const;
 type FilterKey = (typeof FILTERS)[number]["key"];
 
-const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
-
-const word = (n: number) => WORDS[n] ?? String(n);
-
-function summarise(reviews: Review[], archived: number) {
-  const tail = archived > 0 ? ` Finished reviews are in the archive.` : "";
-  if (reviews.length === 0) return `Nothing in progress. Start a review and the results will show up here.${tail}`;
-  const running = reviews.filter((r) => r.status === "Running").length;
-  const ready = reviews.filter((r) => r.status === "Complete" && !r.exported).length;
-  const failed = reviews.filter((r) => r.status === "Failed").length;
-  const first = `${word(reviews.length)} ${reviews.length === 1 ? "review" : "reviews"} in progress.`;
-  if (running > 0) return `${first} ${word(running)} ${running === 1 ? "is" : "are"} still being checked.${tail}`;
-  if (ready > 0) return `${first} ${word(ready)} ${ready === 1 ? "is" : "are"} ready to export to the comment sheet.${tail}`;
-  if (failed > 0) return `${first} ${word(failed)} couldn’t be completed and need${failed === 1 ? "s" : ""} starting again.${tail}`;
-  return `${first} All exported, ready to archive.${tail}`;
-}
+const columns = "lg:grid-cols-[minmax(0,1fr)_220px_140px_150px_80px_16px]";
 
 export function ReviewsList() {
   const { reviews: all } = useApp();
-  const reviews = all.filter((r) => r.status !== "Archived");
+  // Newest change first, so the review someone just worked on is at the top.
+  const reviews = all.filter((r) => r.status !== "Archived").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
   const [page, setPage] = useState(1);
@@ -59,7 +44,15 @@ export function ReviewsList() {
       <PageIntro
         eyebrow="Reviews"
         title="Reviews in progress"
-        summary={summarise(reviews, all.length - reviews.length)}
+        summary={
+          <>
+            Decide which findings go into each comment sheet. Finished reviews move to the{" "}
+            <Link href="/archive" className="font-medium text-navy underline underline-offset-4">
+              archive
+            </Link>
+            .
+          </>
+        }
         actions={
           <Link href="/reviews/new" className={appButton("primary", "h-9 px-3.5")}>
             <Plus size={15} strokeWidth={2} /> New review
@@ -90,15 +83,13 @@ export function ReviewsList() {
           </div>
 
           <div className={`mt-4 ${surface}`}>
-            <div
-              aria-hidden
-              className="hidden grid-cols-[minmax(0,1fr)_200px_130px_120px_80px] gap-x-6 border-b border-hairline px-5 py-2.5 text-[12.5px] text-fg-subtle lg:grid"
-            >
+            <div aria-hidden className={`hidden gap-x-6 border-b border-hairline px-5 py-2.5 text-[12.5px] text-fg-subtle lg:grid ${columns}`}>
               <span>Document</span>
               <span>Results</span>
               <span>Status</span>
-              <span>Reviewed by</span>
-              <span className="text-right">Date</span>
+              <span>Reviewer</span>
+              <span className="text-right">Updated</span>
+              <span />
             </div>
 
             {rows.length === 0 ? (
@@ -135,52 +126,73 @@ export function ReviewsList() {
 }
 
 /*
- * Desktop: document | results | status | reviewed by | date
+ * Desktop: document | results | status | reviewer | updated | chevron
  * Phone:   file tile, name and type, then results and status on one line
+ * The document name is the row's link, stretched over the whole row, so Retry check can sit inside it.
  */
 function ReviewRow({ r }: { r: Review }) {
-  const { findPerson } = useApp();
-  const running = r.status === "Running";
-  const failed = r.status === "Failed";
+  const { findPerson, retryReview, toast } = useApp();
+  const [retrying, setRetrying] = useState(false);
+  const issues = r.counts["non-compliant"] + r.counts.missing;
+  const allDecided = issues > 0 && r.decided === issues;
 
-  const status = running ? (
-    <StatusPill tone="blue" pulse>
-      Checking
-    </StatusPill>
-  ) : failed ? (
-    <StatusPill tone="red">Failed</StatusPill>
-  ) : r.exported ? (
-    <StatusPill tone="teal">Exported</StatusPill>
-  ) : (
-    <StatusPill tone="neutral">Ready to export</StatusPill>
-  );
+  const status =
+    r.status === "Running" ? (
+      <StatusPill tone="neutral">
+        <LoaderCircle size={11} className="-ml-0.5 animate-spin motion-reduce:animate-none" aria-hidden />
+        Checking
+      </StatusPill>
+    ) : r.status === "Failed" ? (
+      <span className="flex flex-col items-start gap-1">
+        <StatusPill tone="red">Failed</StatusPill>
+        {r.canRetry && (
+          <button
+            type="button"
+            disabled={retrying}
+            onClick={async () => {
+              setRetrying(true);
+              if (await retryReview(r.id)) toast("Checking the document again");
+              else setRetrying(false);
+            }}
+            className="relative z-10 text-[12.5px] font-medium text-[#1D4ED8] underline underline-offset-4 hover:text-navy disabled:opacity-60"
+          >
+            {retrying ? "Retrying…" : "Retry check"}
+          </button>
+        )}
+      </span>
+    ) : (
+      <span className="flex flex-col items-start gap-1">
+        <StatusPill tone={allDecided ? "teal" : "amber"}>{allDecided ? "Ready to archive" : "To review"}</StatusPill>
+        {issues > 0 && (
+          <span className="text-[12px] text-fg-subtle tabular-nums">
+            {r.decided} of {issues} decided
+          </span>
+        )}
+      </span>
+    );
 
-  const results = running ? (
-    <span className="inline-flex items-center gap-2 text-fg-muted">
-      <LoaderCircle size={14} className="animate-spin text-[#1D4ED8] motion-reduce:animate-none" aria-hidden />
-      In progress
-    </span>
-  ) : failed ? (
-    <span className="inline-flex items-center gap-2 text-fg-muted">
-      <CircleAlert size={14} className="text-high-fg" aria-hidden />
-      No findings
-    </span>
-  ) : (
-    <ResultsSummary r={r} />
-  );
+  const results =
+    r.status === "Running" ? (
+      <span className="text-[13px] text-fg-muted">Checking document…</span>
+    ) : r.status === "Failed" ? (
+      <span className="text-[13px] text-fg-muted">Check didn&rsquo;t complete</span>
+    ) : (
+      <ResultsSummary r={r} words />
+    );
 
   return (
-    <Link
-      href={`/reviews/${r.id}`}
-      className="group grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 px-5 py-4 text-[14px] transition-colors duration-150 hover:bg-mist/60 lg:grid-cols-[minmax(0,1fr)_200px_130px_120px_80px] lg:gap-x-6"
+    <div
+      className={`group relative grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 px-5 py-4 text-[14px] transition-colors duration-150 hover:bg-mist/60 lg:gap-x-6 ${columns}`}
     >
       <span className="col-span-2 flex min-w-0 items-center gap-3.5 lg:col-span-1">
         <FileTile />
         <span className="min-w-0">
-          <DocTitle r={r} />
+          <Link href={`/reviews/${r.id}`} className="block after:absolute after:inset-0 after:content-['']">
+            <DocTitle r={r} />
+          </Link>
           <span className="mt-0.5 block text-[13px] text-fg-subtle lg:truncate">
             {r.docType}, {r.standards.join(", ")}
-            <span className="lg:hidden">, {shortDate(r.createdAt) === "Today" ? "today" : shortDate(r.createdAt)}</span>
+            <span className="lg:hidden">, {shortDate(r.updatedAt) === "Today" ? "today" : shortDate(r.updatedAt)}</span>
           </span>
         </span>
       </span>
@@ -194,9 +206,10 @@ function ReviewRow({ r }: { r: Review }) {
       <span className="max-lg:hidden">{results}</span>
       <span className="max-lg:hidden">{status}</span>
       <span className="text-[13.5px] max-lg:hidden">
-        <Person person={findPerson(r.reviewedBy)} />
+        <Person person={findPerson(r.reviewedBy)} full />
       </span>
-      <span className="text-right text-[13.5px] text-fg-muted tabular-nums max-lg:hidden">{shortDate(r.createdAt)}</span>
-    </Link>
+      <span className="text-right text-[13.5px] text-fg-muted tabular-nums max-lg:hidden">{shortDate(r.updatedAt)}</span>
+      <ChevronRight size={16} className="text-fg-subtle transition-transform group-hover:translate-x-0.5 max-lg:hidden" aria-hidden />
+    </div>
   );
 }
