@@ -97,7 +97,7 @@ function Report({ review }: { review: ReviewDetail }) {
                 </p>
                 <p className="mt-0.5 text-[12.5px] text-fg-subtle">
                   {excluded
-                    ? `${excluded} excluded. They stay in the report below, marked Not in comment sheet.`
+                    ? `${excluded} excluded. They stay in the report below, marked Excluded.`
                     : "Nothing was excluded."}
                 </p>
                 <button type="button" onClick={actions.commentSheet} className={appButton("outline", "mt-3 h-9 w-full px-3.5")}>

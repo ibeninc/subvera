@@ -127,9 +127,13 @@ export function ReportPaper({ review, project }: { review: ReviewDetail; project
                   <div className="min-w-0">
                     <p className="text-[14px] font-medium">
                       {f.title}
-                      {f.commentSheet === "exclude" && (
-                        <span className="ml-2 inline-block rounded-[5px] bg-navy/[0.06] px-1.5 py-0.5 align-[1px] text-[11.5px] font-normal text-fg-subtle">
-                          Not in comment sheet
+                      {f.kind !== "compliant" && f.commentSheet && (
+                        <span
+                          className={`ml-2 inline-block rounded-[5px] px-1.5 py-0.5 align-[1px] text-[11.5px] ${
+                            f.commentSheet === "include" ? "bg-[#E8EEFB] font-medium text-[#2546BE]" : "bg-navy/[0.06] text-fg-subtle"
+                          }`}
+                        >
+                          {f.commentSheet === "include" ? "In comment sheet" : "Excluded"}
                         </span>
                       )}
                     </p>
