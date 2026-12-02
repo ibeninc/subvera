@@ -190,7 +190,8 @@ function ReviewRow({ r }: { r: Review }) {
           <Link href={`/reviews/${r.id}`} className="block after:absolute after:inset-0 after:content-['']">
             <DocTitle r={r} />
           </Link>
-          <span className="mt-0.5 block text-[13px] text-fg-subtle lg:truncate">
+          {/* Type and standard always show in full (client v2 feedback); only a long file name is shortened. */}
+          <span className="mt-0.5 block text-[13px] leading-snug text-fg-subtle">
             {r.docType}, {r.standards.join(", ")}
             <span className="lg:hidden">, {shortDate(r.updatedAt) === "Today" ? "today" : shortDate(r.updatedAt)}</span>
           </span>
