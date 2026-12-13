@@ -188,7 +188,7 @@ function MembersPage() {
         <section>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-[18px] font-semibold tracking-[-0.015em]">
-              All members <span className="ml-1.5 text-[13.5px] font-normal text-fg-muted">{members?.length ?? 0} people</span>
+              All members <span className="ml-1.5 text-[13.5px] font-normal text-fg-muted">{members?.length === 1 ? "1 person" : `${members?.length ?? 0} people`}</span>
             </h2>
             <SearchField value={q} onChange={setQ} placeholder="Search by name, email or project" />
           </div>
