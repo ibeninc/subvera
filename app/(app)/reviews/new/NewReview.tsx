@@ -6,16 +6,18 @@ import { ArrowLeft, ArrowRight, CloudUpload, LoaderCircle, Play, X } from "lucid
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { toggle, useApp } from "@/components/app/AppContext";
 import { Group, OptionTile, Section, Select, WizardStepper } from "@/components/app/form";
-import { FileTile, PageIntro, gutter } from "@/components/app/kit";
+import { FileTile, PageIntro, SearchField, gutter } from "@/components/app/kit";
 import { appButton, shortDate, surface } from "@/components/app/ui";
 import { ApiError, api } from "@/lib/api";
 import {
   scopeStepsFor,
+  standardsCount,
   standardsFor,
   wizardSteps,
   type DocumentCategory,
   type DocumentTypeInfo,
   type MetadataGroup,
+  type Standard,
 } from "@/lib/data";
 
 /** The spec's upload limit. The server checks it too, along with the 100-page limit. */
@@ -37,22 +39,16 @@ const headings: Record<string, { title: string; sub: string }> = {
  * (GET /api/metadata/...). They're read-only reference data, so the wizard fetches them itself.
  */
 function useMetadata(docType: string) {
-  const { updateDraft, draft, toast } = useApp();
+  const { toast } = useApp();
   const [categories, setCategories] = useState<DocumentCategory[] | null>(null);
   const [info, setInfo] = useState<DocumentTypeInfo | null>(null);
-  const firstLoad = useRef(draft.docType === "");
 
   useEffect(() => {
+    // Nothing is pre-picked (GSC Rev02): the engineer chooses the category, then the type.
     api<{ categories: DocumentCategory[] }>("/metadata/document-types")
-      .then(({ categories }) => {
-        setCategories(categories);
-        // Start on the first document type so the selects always show a value.
-        const first = categories[0];
-        if (firstLoad.current && first) updateDraft({ category: first.tag, docType: first.types[0].tag, selections: {} });
-        firstLoad.current = false;
-      })
+      .then(({ categories }) => setCategories(categories))
       .catch((e) => toast(e instanceof ApiError ? e.message : "The document types couldn’t be loaded.", "error"));
-  }, [updateDraft, toast]);
+  }, [toast]);
 
   useEffect(() => {
     if (!docType) return;
@@ -78,7 +74,9 @@ export function NewReview() {
 
 function Wizard() {
   const router = useRouter();
-  const { draft, startReview, resetDraft, findReviewOf } = useApp();
+  const { draft, startReview, resetDraft, findReviewOf, standards, project } = useApp();
+  // Only ticks the person can use count; the server checks again when the review is created.
+  const ticked = standardsFor(standards, project.operator).filter((s) => draft.standards.includes(s.standard) && !s.lockedReason).length;
   const { categories, info } = useMetadata(draft.docType);
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -114,11 +112,15 @@ function Wizard() {
       ? Boolean(info?.canStart)
       : scope
         ? stepComplete(scope.groups, draft.selections)
-        : draft.standards.length > 0 && Boolean(draft.file) && !existing && !busy);
+        : ticked > 0 && Boolean(draft.file) && !existing && !busy);
 
-  const missing = !info
-    ? "Loading the options for this document type."
-    : step === 0
+  const missing = !draft.docType
+    ? draft.category
+      ? "Pick a document type to continue."
+      : "Pick a category and a type to continue."
+    : !info
+      ? "Loading the options for this document type."
+      : step === 0
       ? info.canStart
         ? "Pick a category and a type to continue."
         : "This document type can’t be reviewed yet."
@@ -237,10 +239,10 @@ function Wizard() {
 
 function DocumentStep({ categories, info }: { categories: DocumentCategory[]; info: DocumentTypeInfo | null }) {
   const { draft, updateDraft } = useApp();
-  const category = categories.find((c) => c.tag === draft.category) ?? categories[0];
-  const type = category?.types.find((t) => t.tag === draft.docType) ?? category?.types[0];
+  const category = categories.find((c) => c.tag === draft.category);
+  const type = category?.types.find((t) => t.tag === draft.docType);
 
-  if (!category) {
+  if (categories.length === 0) {
     return (
       <Section title="Document">
         <p className="text-[14px] text-fg-muted">No document types are loaded yet. Ask your administrator to upload the metadata workbooks.</p>
@@ -254,19 +256,22 @@ function DocumentStep({ categories, info }: { categories: DocumentCategory[]; in
         <Select
           label="Document category"
           hint="The broad area the document belongs to"
-          value={category.label}
+          value={category?.label ?? ""}
+          placeholder="Choose a category"
           options={categories.map((c) => c.label)}
           onChange={(label) => {
             const next = categories.find((c) => c.label === label)!;
-            updateDraft({ category: next.tag, docType: next.types[0].tag, selections: {} });
+            if (next.tag !== draft.category) updateDraft({ category: next.tag, docType: "", selections: {} });
           }}
         />
         <Select
           label="Document type"
-          hint="The options change with the category"
+          hint={category ? `The specific type of ${category.label.toLowerCase()}` : "Choose a category first"}
           value={type?.label ?? ""}
-          options={category.types.map((t) => t.label)}
-          onChange={(label) => updateDraft({ docType: category.types.find((t) => t.label === label)!.tag, selections: {} })}
+          placeholder={category ? "Choose a type" : "Choose a category first"}
+          disabled={!category}
+          options={category?.types.map((t) => t.label) ?? []}
+          onChange={(label) => updateDraft({ docType: category!.types.find((t) => t.label === label)!.tag, selections: {} })}
         />
       </div>
       {info && !info.canStart && (
@@ -275,6 +280,23 @@ function DocumentStep({ categories, info }: { categories: DocumentCategory[]; in
         </p>
       )}
     </Section>
+  );
+}
+
+/** One standard or specification: Project default when the admin set it, locked with the reason when it can't be used. */
+function StandardTile({ standard: s }: { standard: Standard }) {
+  const { draft, updateDraft, project } = useApp();
+  const locked = Boolean(s.lockedReason);
+  return (
+    <OptionTile
+      label={s.standard}
+      description={s.edition}
+      checked={!locked && draft.standards.includes(s.standard)}
+      disabled={locked}
+      note={s.lockedReason}
+      badge={project.standards.includes(s.standard) ? "Project default" : undefined}
+      onChange={() => updateDraft({ standards: toggle(draft.standards, s.standard) })}
+    />
   );
 }
 
@@ -310,8 +332,13 @@ function MetadataOptions({ group }: { group: MetadataGroup }) {
 }
 
 function UploadStep() {
-  const { draft, updateDraft, project, standards, findPerson, findReviewOf } = useApp();
+  const { draft, updateDraft, project, standards, findPerson, findReviewOf, isAdmin } = useApp();
   const available = standardsFor(standards, project.operator);
+  const industry = available.filter((s) => s.owner === "Industry");
+  const specs = available.filter((s) => s.owner !== "Industry");
+  const [q, setQ] = useState("");
+  const needle = q.trim().toLowerCase();
+  const shownSpecs = needle ? specs.filter((s) => `${s.standard} ${s.edition}`.toLowerCase().includes(needle)) : specs;
   const existing = draft.file ? findReviewOf(draft.file.name) : undefined;
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -339,27 +366,62 @@ function UploadStep() {
 
   return (
     <>
-      <Section title="Standards" subtitle={`The review checks the document against each one you pick. ${project.name}'s defaults are already ticked.`}>
-        {available.length === 0 ? (
+      <Section
+        title="Standards"
+        subtitle={`Subvera checks the document against everything you tick. ${project.name}’s defaults are already ticked.`}
+        aside={<span className="shrink-0 rounded-full bg-met-bg px-3 py-1 text-[13px] font-semibold text-teal-dark">{standardsCount(available, draft.standards)}</span>}
+      >
+        {industry.length === 0 ? (
           <p className="text-[14px] text-fg-muted">No approved check-lists are loaded yet. Ask your administrator to upload one.</p>
         ) : (
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {available.map((s) => (
-              <OptionTile
-                key={s.id}
-                label={s.standard}
-                description={s.edition}
-                checked={draft.standards.includes(s.standard)}
-                onChange={() => updateDraft({ standards: toggle(draft.standards, s.standard) })}
-              />
-            ))}
+          <>
+            <Group title="Industry standards" columns={2}>
+              {industry.map((s) => (
+                <StandardTile key={s.id} standard={s} />
+              ))}
+            </Group>
+            <p className="mt-3 text-[13px] text-fg-subtle">Only standards with a valid licence can be ticked. Licences are managed by your company admin.</p>
+          </>
+        )}
+
+        {project.operator && (
+          <div className="mt-6 border-t border-hairline pt-5">
+            <p className="text-[14px] font-medium">
+              Project specifications <span className="font-normal text-fg-muted">(optional)</span>
+            </p>
+            <p className="mt-0.5 text-[13px] text-fg-subtle">{project.operator} specifications that apply to this document.</p>
+            {specs.length === 0 ? (
+              <p className="mt-3 rounded-[10px] bg-mist/60 px-4 py-3 text-[13.5px] text-fg-muted">
+                No {project.operator} specifications are loaded yet. Your company admin can ask Subvera for them in Project settings.
+              </p>
+            ) : (
+              <>
+                {specs.length > 4 && (
+                  <div className="mt-3">
+                    <SearchField value={q} onChange={setQ} placeholder={`Search ${project.operator} specifications`} />
+                  </div>
+                )}
+                <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                  {shownSpecs.map((s) => (
+                    <StandardTile key={s.id} standard={s} />
+                  ))}
+                </div>
+                {shownSpecs.length === 0 && <p className="mt-3 text-[13.5px] text-fg-muted">No {project.operator} specification matches “{q.trim()}”.</p>}
+              </>
+            )}
           </div>
         )}
-        <p className="mt-3 text-[13px] text-fg-subtle">
-          {project.operator ? `Showing industry standards and ${project.operator} specifications. ` : "Showing industry standards. "}
-          <Link href="/settings" className="font-medium text-navy underline-offset-4 hover:underline">
-            Change the project defaults
-          </Link>
+
+        <p className="mt-5 text-[13px] text-fg-subtle">
+          Project defaults are set by your company admin in{" "}
+          {isAdmin ? (
+            <Link href="/settings" className="font-medium text-navy underline underline-offset-4 hover:no-underline">
+              Project settings
+            </Link>
+          ) : (
+            "Project settings"
+          )}
+          .
         </p>
       </Section>
 

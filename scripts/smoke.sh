@@ -76,8 +76,12 @@ check /reviews/r-104/archived 200 "Review archived"
 check /archive           200 "Archive"
 check /archive/r-102     200 "Archived review"
 check /members           200 "Members"
-check /settings          200 "Settings"
+check /settings          200 "Project settings"
+check /licences          200 "Standard licences"
+check /invite            200 "Accept your invite"
 check /admin/tagging     200 "Tagging"
+check /admin/licences    200 "Licence verification"
+check /admin/addons      200 "Add-ons"
 check /no-such-page      404 "404"
 
 check_redirect /dashboard /reviews

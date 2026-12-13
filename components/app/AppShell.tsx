@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Archive, Check, ChevronsUpDown, ListChecks, LogOut, Menu, Settings, Tags, Users, X } from "lucide-react";
+import { Archive, Check, ChevronsUpDown, FileBadge, ListChecks, LogOut, Menu, Puzzle, Settings, ShieldCheck, Tag, Users, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
@@ -10,11 +10,15 @@ import { Avatar } from "@/components/app/ui";
 import { useApp } from "@/components/app/AppContext";
 import { Badge, Logo } from "@/components/ui/Logo";
 
+/** A small round count beside a link: amber for expiring, red for expired, navy for work waiting. */
+type Pill = { n: number; tone: "amber" | "red" | "navy"; label: string };
+
 function NavLink({
   href,
   icon: Icon,
   label,
   count,
+  pills = [],
   active,
   onNavigate,
 }: {
@@ -22,9 +26,11 @@ function NavLink({
   icon: LucideIcon;
   label: string;
   count?: number;
+  pills?: Pill[];
   active?: boolean;
   onNavigate?: () => void;
 }) {
+  const tones = { amber: "bg-[#B45309] text-white", red: "bg-high-fg text-white", navy: "bg-navy/80 text-white" };
   return (
     <Link
       href={href}
@@ -39,6 +45,18 @@ function NavLink({
       <Icon size={16} strokeWidth={1.75} className={active ? "text-navy" : "text-fg-subtle"} />
       <span className="flex-1 truncate">{label}</span>
       {count !== undefined && <span className="text-[13px] text-fg-subtle tabular-nums">{count}</span>}
+      {pills
+        .filter((p) => p.n > 0)
+        .map((p) => (
+          <span
+            key={p.tone}
+            title={p.label}
+            className={`flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11.5px] font-semibold tabular-nums ${tones[p.tone]}`}
+          >
+            {p.n}
+            <span className="sr-only"> {p.label}</span>
+          </span>
+        ))}
     </Link>
   );
 }
@@ -78,8 +96,9 @@ function ProjectSwitcher({ onNavigate }: { onNavigate?: () => void }) {
         className="flex w-full items-center justify-between gap-2 rounded-[8px] px-2.5 py-1.5 text-left transition-colors hover:bg-navy/[0.04]"
       >
         <span className="min-w-0">
-          <span className="block text-[12px] text-fg-subtle">Project{project.operator && `, ${project.operator}`}</span>
+          <span className="block text-[12px] text-fg-subtle">Project</span>
           <span className="block truncate text-[14px] font-semibold">{project.name}</span>
+          {project.number && <span className="block truncate text-[12.5px] text-fg-muted">{project.number}</span>}
         </span>
         <ChevronsUpDown size={14} className="shrink-0 text-fg-subtle" />
       </button>
@@ -108,7 +127,7 @@ function ProjectSwitcher({ onNavigate }: { onNavigate?: () => void }) {
                 >
                   <span className="min-w-0 flex-1">
                     <span className={`block truncate text-[13.5px] ${on ? "font-medium" : ""}`}>{p.name}</span>
-                    <span className="block truncate text-[12px] text-fg-subtle">{p.operator ?? "No operator set"}</span>
+                    <span className="block truncate text-[12px] text-fg-subtle">{p.number ?? "No project number"}</span>
                   </span>
                   {on && <Check size={14} strokeWidth={2.5} className="shrink-0 text-teal-dark" aria-hidden />}
                 </button>
@@ -122,7 +141,7 @@ function ProjectSwitcher({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function Sidebar({ pathname = "", onNavigate, brand }: { pathname?: string; onNavigate?: () => void; brand?: boolean }) {
-  const { reviews, me, signOut } = useApp();
+  const { reviews, me, isAdmin, badges, signOut } = useApp();
   const is = (p: string) => pathname === p || pathname.startsWith(p + "/");
   const archived = reviews.filter((r) => r.status === "Archived").length;
 
@@ -148,19 +167,42 @@ function Sidebar({ pathname = "", onNavigate, brand }: { pathname?: string; onNa
         <NavLink href="/archive" icon={Archive} label="Archive" count={archived} active={is("/archive")} onNavigate={onNavigate} />
       </div>
 
-      <div>
-        <p className="px-2.5 pb-2 text-[12.5px] text-fg-subtle">Team</p>
-        <div className="flex flex-col gap-0.5">
-          <NavLink href="/members" icon={Users} label="Members" active={is("/members")} onNavigate={onNavigate} />
-          <NavLink href="/settings" icon={Settings} label="Settings" active={is("/settings")} onNavigate={onNavigate} />
+      {/* Engineers see the top group only; company admins also see Company; Subvera admins see all three (GSC Rev02). */}
+      {isAdmin && (
+        <div>
+          <p className="px-2.5 pb-2 text-[12.5px] text-fg-subtle">Company</p>
+          <div className="flex flex-col gap-0.5">
+            <NavLink href="/settings" icon={Settings} label="Project settings" active={is("/settings")} onNavigate={onNavigate} />
+            <NavLink href="/members" icon={Users} label="Members" active={is("/members")} onNavigate={onNavigate} />
+            <NavLink
+              href="/licences"
+              icon={FileBadge}
+              label="Standard licences"
+              pills={[
+                { n: badges.licencesExpiring ?? 0, tone: "amber", label: "expiring soon" },
+                { n: badges.licencesExpired ?? 0, tone: "red", label: "expired" },
+              ]}
+              active={is("/licences")}
+              onNavigate={onNavigate}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {me.superadmin && (
         <div>
           <p className="px-2.5 pb-2 text-[12.5px] text-fg-subtle">Subvera admin</p>
           <div className="flex flex-col gap-0.5">
-            <NavLink href="/admin/tagging" icon={Tags} label="Tagging" active={is("/admin/tagging")} onNavigate={onNavigate} />
+            <NavLink href="/admin/tagging" icon={Tag} label="Tagging" active={is("/admin/tagging")} onNavigate={onNavigate} />
+            <NavLink
+              href="/admin/licences"
+              icon={ShieldCheck}
+              label="Licence verification"
+              pills={[{ n: badges.licencesToCheck ?? 0, tone: "navy", label: "to check" }]}
+              active={is("/admin/licences")}
+              onNavigate={onNavigate}
+            />
+            <NavLink href="/admin/addons" icon={Puzzle} label="Add-ons" active={is("/admin/addons")} onNavigate={onNavigate} />
           </div>
         </div>
       )}

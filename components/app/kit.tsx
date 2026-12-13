@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, FileText, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Clock, FileText, Search, X } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
@@ -298,6 +298,116 @@ export function Dialog({
         </div>
         <div className="flex flex-wrap justify-end gap-2 rounded-b-[14px] border-t border-hairline bg-mist/50 px-6 py-3.5 max-md:px-5">{actions}</div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * A panel that slides in from the right over the page (Add licence, Invite people, Check a licence).
+ * Escape or the backdrop closes it; the footer holds the actions and stays in view while the body scrolls.
+ */
+export function Drawer({
+  title,
+  subtitle,
+  children,
+  footer,
+  onClose,
+}: {
+  title: ReactNode;
+  subtitle?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close.current();
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    // Start keyboard focus on the first field, or the close button when there isn't one.
+    const first = panel.current?.querySelector<HTMLElement>("input:not([type=hidden]), select, textarea") ?? panel.current?.querySelector<HTMLElement>("button");
+    first?.focus();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 print:hidden" role="dialog" aria-modal="true" aria-labelledby={id}>
+      <button type="button" aria-label="Close" tabIndex={-1} className="absolute inset-0 bg-navy/30" onClick={onClose} />
+      <div ref={panel} className="absolute inset-y-0 right-0 flex w-full max-w-[540px] flex-col bg-white shadow-[-24px_0_60px_-24px_rgba(14,42,71,.45)]">
+        <div className="flex items-start justify-between gap-4 border-b border-hairline px-6 py-5 max-md:px-5">
+          <div className="min-w-0">
+            <h2 id={id} className="text-[19px] leading-tight font-semibold tracking-[-0.01em]">
+              {title}
+            </h2>
+            {subtitle && <div className="mt-1.5 text-[13.5px] text-fg-muted">{subtitle}</div>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="-mt-1 -mr-2 flex size-9 shrink-0 items-center justify-center rounded-[8px] text-fg-subtle transition-colors hover:bg-mist hover:text-navy"
+          >
+            <X size={18} aria-hidden />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-6 py-5 max-md:px-5">{children}</div>
+        {footer && <div className="border-t border-hairline bg-white px-6 py-4 max-md:px-5">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** A notice across the top of a page: done (green), warning (amber) or problem (red), with an optional Dismiss. */
+export function Banner({
+  tone,
+  children,
+  onDismiss,
+}: {
+  tone: "success" | "warning" | "error";
+  children: ReactNode;
+  onDismiss?: () => void;
+}) {
+  const styles = {
+    success: ["bg-met-bg text-teal-dark", CircleCheck],
+    warning: ["bg-[#FDF3E1] text-medium-fg", Clock],
+    error: ["bg-high-fg/[0.08] text-high-fg", CircleAlert],
+  } as const;
+  const [cls, Icon] = styles[tone];
+  return (
+    <div role={tone === "success" ? "status" : "alert"} className={`flex items-start gap-3 rounded-[12px] px-4 py-3.5 text-[13.5px] leading-relaxed ${cls}`}>
+      <Icon size={16} className="mt-0.5 shrink-0" aria-hidden />
+      <div className="min-w-0 flex-1">{children}</div>
+      {onDismiss && (
+        <button type="button" onClick={onDismiss} className="shrink-0 font-medium underline underline-offset-4 hover:no-underline">
+          Dismiss
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The row of counts at the top of the licence pages: a number over a dotted label. */
+export function StatTiles({ items }: { items: { label: string; value: number; dot: string }[] }) {
+  return (
+    <div className="grid overflow-hidden rounded-[14px] bg-mist/60 ring-1 ring-edge sm:grid-flow-col sm:auto-cols-fr max-sm:grid-cols-2">
+      {items.map((i, n) => (
+        <div key={i.label} className={`px-5 py-4 ${n > 0 ? "sm:border-l sm:border-edge" : ""} max-sm:border-b max-sm:border-edge`}>
+          <p className="font-display text-[24px] leading-none font-semibold tabular-nums">{i.value}</p>
+          <p className="mt-2 flex items-center gap-2 text-[13.5px] text-fg-muted">
+            <span className={`size-2 rounded-full ${i.dot}`} aria-hidden />
+            {i.label}
+          </p>
+        </div>
+      ))}
     </div>
   );
 }

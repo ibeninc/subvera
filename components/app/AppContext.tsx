@@ -8,6 +8,7 @@ import { docName, appButton } from "@/components/app/ui";
 import { Logo } from "@/components/ui/Logo";
 import {
   sameRevision,
+  type Badges,
   type CommentSheetChoice,
   type Finding,
   type Person,
@@ -36,6 +37,15 @@ export type Draft = {
 
 const emptyDraft = (standards: string[] = []): Draft => ({ category: "", docType: "", selections: {}, standards, file: null });
 
+/**
+ * The project defaults a new review starts with: only those this person can use. A default whose licence
+ * lapsed, or that they hold no seat for, shows locked instead of ticked (GSC Rev02).
+ */
+function usableDefaults(project: Project | undefined, standards: Standard[]) {
+  if (!project) return [];
+  return project.standards.filter((name) => standards.some((s) => s.standard === name && !s.lockedReason));
+}
+
 type Ctx = {
   /** The signed-in engineer. */
   me: Person;
@@ -45,8 +55,16 @@ type Ctx = {
   /** Everyone who has been on the current project, including former members. */
   people: Person[];
   findPerson: (id?: UserId | null) => Person | undefined;
-  /** Approved check-lists loaded on the backend. */
+  /** Approved check-lists loaded on the backend, each saying whether this person can use it. */
   standards: Standard[];
+  /** The signed-in person's company. */
+  organisation: string;
+  /** Company admins manage project settings, members and licences. */
+  isAdmin: boolean;
+  /** Sidebar counts: licences expiring and expired, licences waiting for Subvera. */
+  badges: Badges;
+  /** Reload the sidebar counts, the standards (and what's locked) and the projects after an admin change. */
+  refresh: () => Promise<void>;
   switchProject: (id: number) => void;
   updateProject: (patch: Partial<Pick<Project, "name" | "number" | "operator" | "standards">>) => Promise<boolean>;
   removeMember: (id: UserId) => Promise<boolean>;
@@ -87,7 +105,7 @@ type Ctx = {
 const AppCtx = createContext<Ctx | null>(null);
 const PROJECT_KEY = "subvera.project";
 
-type Session = { me: Person; projects: Project[]; standards: Standard[] };
+type Session = { me: Person; organisation: string; badges: Badges; projects: Project[]; standards: Standard[] };
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -127,17 +145,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     let cancelled = false;
     Promise.all([
-      api<{ user: Person }>("/auth/me"),
+      api<{ user: Person; organisation: string; badges: Badges }>("/auth/me"),
       api<{ projects: Project[] }>("/projects"),
       api<{ standards: Standard[] }>("/standards"),
     ])
       .then(([me, p, s]) => {
         if (cancelled) return;
-        setSession({ me: me.user, projects: p.projects, standards: s.standards });
+        setSession({ me: me.user, organisation: me.organisation, badges: me.badges ?? {}, projects: p.projects, standards: s.standards });
         const first = p.projects.find((x) => x.id === savedProject()) ?? p.projects[0];
         if (first) {
           setProjectId(first.id);
-          setDraft(emptyDraft(first.standards));
+          setDraft(emptyDraft(usableDefaults(first, s.standards)));
         }
       })
       .catch((e) => {
@@ -199,6 +217,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setDraftVersion((v) => v + 1);
   }, []);
 
+  /** Badges, standards and projects again, after a change an admin made (licences, add-ons, members). */
+  const refresh = useCallback(async () => {
+    try {
+      const [me, p, s] = await Promise.all([
+        api<{ user: Person; organisation: string; badges: Badges }>("/auth/me"),
+        api<{ projects: Project[] }>("/projects"),
+        api<{ standards: Standard[] }>("/standards"),
+      ]);
+      setSession((old) => old && { ...old, me: me.user, badges: me.badges ?? {}, projects: p.projects, standards: s.standards });
+    } catch (e) {
+      fail(e);
+    }
+  }, [fail]);
+
   /** Store a review the API returned, in the detail cache and in the current project's list. */
   const storeReview = useCallback(
     (r: ReviewDetail) => {
@@ -252,6 +284,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       people,
       findPerson: (id) => people.find((p) => p.id === id) ?? (id === session.me.id ? session.me : undefined),
       standards: session.standards,
+      organisation: session.organisation,
+      isAdmin: session.me.role === "admin",
+      badges: session.badges,
+      refresh,
       switchProject: (id) => {
         const next = session.projects.find((p) => p.id === id);
         if (!next) return;
@@ -259,14 +295,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           localStorage.setItem(PROJECT_KEY, String(id));
         } catch {}
         setProjectId(id);
-        freshDraft(next.standards);
+        freshDraft(usableDefaults(next, session.standards));
       },
       updateProject: (patch) =>
         act(async () => {
           const { project: next } = await api<{ project: Project }>(`/projects/${project.id}`, { method: "PATCH", json: patch });
           replaceProject(next);
           // New defaults apply to the next review someone starts.
-          if (patch.standards) setDraft((d) => ({ ...d, standards: next.standards }));
+          if (patch.standards) setDraft((d) => ({ ...d, standards: usableDefaults(next, session.standards) }));
         }),
       removeMember: (id) =>
         act(async () => replaceProject((await api<{ project: Project }>(`/projects/${project.id}/members/${id}`, { method: "DELETE" })).project)),
@@ -274,7 +310,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       draft,
       draftVersion,
       updateDraft,
-      resetDraft: () => freshDraft(project.standards),
+      resetDraft: () => freshDraft(usableDefaults(project, session.standards)),
 
       reviews,
       findReviewOf: (fileName) => reviews.find((r) => sameRevision(r.document, fileName)),
@@ -283,7 +319,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         form.set("project_id", String(project.id));
         form.set("document_type", draft.docType);
         form.set("selections", JSON.stringify(draft.selections));
-        form.set("standards", JSON.stringify(draft.standards));
+        // Locked standards are never sent; the server would refuse them anyway.
+        const usable = draft.standards.filter((name) => session.standards.some((s) => s.standard === name && !s.lockedReason));
+        form.set("standards", JSON.stringify(usable));
         if (draft.file) form.set("file", draft.file);
         try {
           const { review } = await api<{ review: Review }>("/reviews", { method: "POST", form });
@@ -337,7 +375,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       toast,
     };
-  }, [session, projectId, loadedProject, people, reviews, details, draft, draftVersion, updateDraft, freshDraft, fail, storeReview, loadReview, router, toast]);
+  }, [session, projectId, loadedProject, people, reviews, details, draft, draftVersion, updateDraft, freshDraft, refresh, fail, storeReview, loadReview, router, toast]);
 
   return (
     <>

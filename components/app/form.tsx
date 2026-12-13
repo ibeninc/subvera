@@ -1,15 +1,18 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { surface } from "@/components/app/ui";
 
 /* Wizard form controls, on the same surfaces and borders as the rest of the app. */
 
-export function Section({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+export function Section({ title, subtitle, aside, children }: { title: string; subtitle?: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <section className={surface}>
-      <div className="border-b border-hairline px-6 py-4 max-md:px-4">
-        <h3 className="font-sans text-[15px] font-semibold tracking-normal">{title}</h3>
-        {subtitle && <p className="mt-0.5 text-[13px] text-fg-subtle">{subtitle}</p>}
+      <div className="flex items-start justify-between gap-4 border-b border-hairline px-6 py-4 max-md:flex-col max-md:gap-2 max-md:px-4">
+        <div className="min-w-0">
+          <h3 className="font-sans text-[15px] font-semibold tracking-normal">{title}</h3>
+          {subtitle && <p className="mt-0.5 text-[13px] text-fg-subtle">{subtitle}</p>}
+        </div>
+        {aside}
       </div>
       <div className="px-6 py-5 max-md:px-4">{children}</div>
     </section>
@@ -34,6 +37,7 @@ export function OptionTile({
   onChange,
   disabled,
   badge,
+  note,
 }: {
   label: string;
   description?: string;
@@ -41,6 +45,8 @@ export function OptionTile({
   onChange: () => void;
   disabled?: boolean;
   badge?: string;
+  /** Why it can't be ticked, shown under it with a lock ("Licence expired on 14 Nov 2026..."). */
+  note?: string | null;
 }) {
   return (
     <label
@@ -64,9 +70,15 @@ export function OptionTile({
       <span className="min-w-0 flex-1">
         <span className={`flex items-center justify-between gap-2 leading-snug ${checked ? "font-medium" : ""}`}>
           {label}
-          {badge && <span className="shrink-0 rounded-full px-1.5 text-[11px] font-medium ring-1 ring-navy/15">{badge}</span>}
+          {badge && <span className="shrink-0 rounded-[6px] bg-white px-1.5 py-0.5 text-[11px] font-medium text-teal-dark ring-1 ring-teal/40">{badge}</span>}
         </span>
         {description && <span className="mt-1 block text-[13px] font-normal text-fg-subtle">{description}</span>}
+        {note && (
+          <span className="mt-1.5 flex items-start gap-1.5 text-[12.5px] leading-snug font-medium text-high-fg">
+            <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
+            {note}
+          </span>
+        )}
       </span>
     </label>
   );
@@ -78,23 +90,34 @@ export function Select({
   value,
   onChange,
   options,
+  placeholder,
+  disabled,
 }: {
   label: string;
   hint: string;
   value: string;
   onChange: (v: string) => void;
   options: string[];
+  /** Shown, and not choosable, while nothing is picked (value ""). */
+  placeholder?: string;
+  disabled?: boolean;
 }) {
   return (
-    <label className="block">
+    <label className={`block ${disabled ? "text-fg-subtle" : ""}`}>
       <span className="text-[14px] font-medium">{label}</span>
       <span className="mt-0.5 block text-[13px] text-fg-subtle">{hint}</span>
       <span className="relative mt-2.5 block">
         <select
           value={value}
+          disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
-          className="h-10 w-full appearance-none rounded-[9px] bg-white pr-9 pl-3 text-[14px] shadow-[0_1px_2px_rgba(14,42,71,.05)] ring-1 ring-edge outline-none transition-shadow hover:ring-navy/25 focus:ring-2 focus:ring-teal"
+          className={`h-10 w-full appearance-none rounded-[9px] pr-9 pl-3 text-[14px] ring-1 ring-edge outline-none transition-shadow focus:ring-2 focus:ring-teal disabled:cursor-not-allowed disabled:bg-mist/70 disabled:text-fg-subtle ${value ? "" : "text-fg-subtle"} bg-white shadow-[0_1px_2px_rgba(14,42,71,.05)] hover:ring-navy/25 disabled:shadow-none disabled:hover:ring-edge`}
         >
+          {placeholder && (
+            <option value="" disabled>
+              {placeholder}
+            </option>
+          )}
           {options.map((o) => (
             <option key={o}>{o}</option>
           ))}

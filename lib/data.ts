@@ -112,23 +112,111 @@ export type MemberId = string;
 
 /* ---------- Standards library ---------- */
 
-/** Operators a project can be set to. Their specifications apply on top of the industry standards. */
-export const operators = ["TotalEnergies", "BP"] as const;
-
-/** An approved check-list loaded on the backend (GET /api/standards). */
+/**
+ * An approved check-list loaded on the backend (GET /api/standards): the industry standards, plus the
+ * specifications of each client the company has the Project specifications add-on for.
+ */
 export type Standard = {
   id: number;
   standard: string;
   edition: string;
-  /** "Industry" applies to every project; an operator name only to that operator's projects. */
+  /** "Industry" applies to every project; a client name only to that client's projects. */
   owner: string;
   items: number;
+  /** Why the signed-in person can't tick it (no licence, expired, waiting, no seat), or null if they can. */
+  lockedReason: string | null;
+  /** The company-wide answer, ignoring seats: whether it can be a project default. */
+  companyLockedReason: string | null;
 };
 
-/** The standards a project can check against: every industry standard plus its operator's own specifications. */
-export function standardsFor(standards: Standard[], operator: string | null) {
-  return standards.filter((s) => s.owner === "Industry" || s.owner === operator);
+/** The standards a project can check against: every industry standard plus its client's own specifications. */
+export function standardsFor(standards: Standard[], client: string | null) {
+  return standards.filter((s) => s.owner === "Industry" || s.owner === client);
 }
+
+/** "2 standards · 1 specification": what is ticked and usable (GSC Rev02, decision 7). */
+export function standardsCount(standards: Standard[], ticked: string[]) {
+  const usable = standards.filter((s) => ticked.includes(s.standard) && !s.lockedReason);
+  const industry = usable.filter((s) => s.owner === "Industry").length;
+  const specs = usable.length - industry;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  return standards.some((s) => s.owner !== "Industry") ? `${plural(industry, "standard")} · ${plural(specs, "specification")}` : plural(industry, "standard");
+}
+
+/* ---------- Standard licences (GSC Rev02) ---------- */
+
+export type LicenceStatus = "pending" | "active" | "expiring" | "expired" | "rejected";
+
+export type Licence = {
+  id: number;
+  standard: string;
+  edition: string;
+  supplier: string;
+  licenceType: "Single user" | "Multi-user" | "Enterprise";
+  number: string;
+  /** Null for Enterprise, which covers everyone. */
+  seats: number | null;
+  seatsUsed: number;
+  /** "3 of 5 seats used" or "All users". */
+  seatText: string;
+  /** YYYY-MM-DD. */
+  startsOn: string;
+  expiresOn: string;
+  daysLeft: number;
+  status: LicenceStatus;
+  /** Subvera's reason when it couldn't verify the licence. */
+  reason: string | null;
+  renewsId: number | null;
+  renewal: boolean;
+  /** Null when Subvera added the licence itself (no file was uploaded). */
+  proofName: string | null;
+  declaredBy: string;
+  declaredAt: string;
+  checkedAt: string | null;
+};
+
+export type LicenceDetail = Licence & {
+  seatHolders: { id: UserId; name: string; initials: string; email: string }[];
+  history: { action: string; by: string; when: string }[];
+};
+
+export type LicenceCounts = Record<LicenceStatus, number>;
+
+export type LicenceOverview = {
+  licences: Licence[];
+  counts: LicenceCounts;
+  /** Standards a licence can be for: the industry check-lists Subvera has loaded. */
+  standards: { standard: string; edition: string }[];
+  suppliers: string[];
+  licenceTypes: Licence["licenceType"][];
+  people: { id: UserId; name: string; initials: string; email: string; invited: boolean }[];
+};
+
+/** A licence as Subvera's verification page lists it. */
+export type SubmittedLicence = Licence & { company: { id: number; name: string }; submittedBy: string; submittedAt: string };
+
+/** "31 Jan 2027" from a YYYY-MM-DD date, without time zone shifts. */
+export function longDate(ymd: string | null | undefined) {
+  if (!ymd) return "";
+  const [y, m, d] = ymd.split("-").map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+/* ---------- Project specifications add-on ---------- */
+
+export type AddonRequest = {
+  id: number;
+  kind: "access" | "specification";
+  client: string | null;
+  note: string | null;
+  organisation: { id: number; name: string };
+  requestedBy: { id: UserId; name: string; email: string };
+  requestedAt: string;
+  doneAt: string | null;
+};
+
+/** GET /api/addons: the clients the company has the add-on for, and its open requests. */
+export type AddonState = { clients: string[]; accessRequest: AddonRequest | null; specificationRequests: AddonRequest[] };
 
 /* ---------- Review wizard (controlled metadata from GET /api/metadata/...) ---------- */
 
@@ -237,11 +325,24 @@ export type TaggingOverview = { active: TaggingRelease | null; drafts: TaggingRe
 
 export const SEATS = 5;
 
+/** Sidebar counts from GET /api/auth/me. Only the ones that apply to the person are present. */
+export type Badges = { licencesExpiring?: number; licencesExpired?: number; licencesToCheck?: number };
+
+/** A company member as the Members page lists them (GET /api/members). */
+export type Member = Person & {
+  /** "invited" until they accept; "expired" when the invite link ran out first. */
+  state: "active" | "invited" | "expired";
+  invitedAt: string | null;
+  inviteExpiresAt: string | null;
+  projects: number[];
+};
+
 export type Project = {
   id: number;
   name: string;
   /** The client's own project number. Optional. */
   number: string | null;
+  /** The project's client (TotalEnergies, BP...), whose specifications apply. Needs the add-on for that client. */
   operator: string | null;
   /** Pre-selected when someone starts a review on this project. */
   standards: string[];
