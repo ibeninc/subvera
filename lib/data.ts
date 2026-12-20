@@ -222,13 +222,25 @@ export type AddonState = { clients: string[]; accessRequest: AddonRequest | null
 
 export type DocumentCategory = { tag: string; label: string; types: { tag: string; label: string }[] };
 
+export type MetadataOption = {
+  label: string;
+  tag: string;
+  /** Set on a variant of another option in a "Choose one." group, e.g. Steel Tubes (Coated) -> TUBE. */
+  variantOf?: string;
+};
+
 export type MetadataGroup = {
   key: string;
   label: string;
+  /** At least one must be ticked. False when nothing can be picked, or when some values are always checked. */
   required: boolean;
-  options: { label: string; tag: string }[];
+  /** A Component document covers one component: radio buttons, "Choose one." (GSC Rev03). */
+  single: boolean;
+  options: MetadataOption[];
   /** Tags the server adds itself: ALL_* and anything not highlighted in the workbook. Never shown as options. */
   automatic: string[];
+  /** Labels of the automatic values that name something specific ("Umbilical Load-out"), for the info line. */
+  alwaysChecked: string[];
 };
 
 export type DocumentTypeInfo = {
@@ -244,20 +256,28 @@ export type DocumentTypeInfo = {
  * The wizard only shows a scope step when the document type has something for the user to pick there.
  * Everything else is added by the server, so a type with no options goes straight to standards and upload.
  */
-export const SCOPE_STEPS: { title: string; groups: string[] }[] = [
-  { title: "Umbilical scope", groups: ["umbilical_type", "umbilical_components"] },
-  { title: "Project phase", groups: ["project_phase"] },
-  { title: "Analysis scope", groups: ["analysis_scope"] },
-  { title: "Termination and ancillary scope", groups: ["ancillary_scope"] },
-  { title: "Installation scope", groups: ["installation_scope"] },
+/* In the order of the GSC Rev03 screens: project phase comes after the analyses and the equipment. */
+export const SCOPE_STEPS: { key: string; title: string; groups: string[] }[] = [
+  { key: "umbilical", title: "Umbilical scope", groups: ["umbilical_type", "umbilical_construction", "umbilical_components"] },
+  { key: "analysis", title: "Analysis scope", groups: ["analysis_scope"] },
+  { key: "ancillary", title: "Termination and ancillary scope", groups: ["ancillary_scope"] },
+  { key: "phase", title: "Project phase", groups: ["project_phase"] },
+  { key: "installation", title: "Installation scope", groups: ["installation_scope"] },
 ];
 
-/** The scope steps this document type needs, each with only the groups that have options. */
-export function scopeStepsFor(info: DocumentTypeInfo | null) {
+export type ScopeStep = { key: string; title: string; groups: MetadataGroup[] };
+
+/**
+ * The scope steps this document type needs, each with only the groups that have options. A Component
+ * document's first step is "Component scope": it picks one component.
+ */
+export function scopeStepsFor(info: DocumentTypeInfo | null): ScopeStep[] {
   if (!info) return [];
-  return SCOPE_STEPS.map((s) => ({ title: s.title, groups: info.groups.filter((g) => s.groups.includes(g.key) && g.options.length > 0) })).filter(
-    (s) => s.groups.length > 0,
-  );
+  return SCOPE_STEPS.map((s) => {
+    const groups = info.groups.filter((g) => s.groups.includes(g.key) && g.options.length > 0);
+    const title = s.key === "umbilical" && groups.some((g) => g.single) ? "Component scope" : s.title;
+    return { key: s.key, title, groups };
+  }).filter((s) => s.groups.length > 0);
 }
 
 /** Step titles in order: Document, the scope steps this type needs, then Standards and upload and Review. */

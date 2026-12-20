@@ -38,6 +38,7 @@ export function OptionTile({
   disabled,
   badge,
   note,
+  radio,
 }: {
   label: string;
   description?: string;
@@ -47,6 +48,8 @@ export function OptionTile({
   badge?: string;
   /** Why it can't be ticked, shown under it with a lock ("Licence expired on 14 Nov 2026..."). */
   note?: string | null;
+  /** One of a "Choose one." group: a radio button named after the group. */
+  radio?: string;
 }) {
   return (
     <label
@@ -58,15 +61,21 @@ export function OptionTile({
             : "bg-white shadow-[0_1px_2px_rgba(14,42,71,.05)] ring-1 ring-edge hover:ring-navy/25"
       }`}
     >
-      <input type="checkbox" className="sr-only" checked={checked} onChange={onChange} disabled={disabled} />
-      <span
-        aria-hidden
-        className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[5px] transition-colors ${
-          checked ? "bg-navy text-white" : "bg-white ring-1 ring-navy/25"
-        }`}
-      >
-        {checked && <Check size={11} strokeWidth={3} />}
-      </span>
+      <input type={radio ? "radio" : "checkbox"} name={radio} className="sr-only" checked={checked} onChange={onChange} disabled={disabled} />
+      {radio ? (
+        <span aria-hidden className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full bg-white ring-1 ${checked ? "ring-navy" : "ring-navy/25"}`}>
+          {checked && <span className="size-2 rounded-full bg-navy" />}
+        </span>
+      ) : (
+        <span
+          aria-hidden
+          className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[5px] transition-colors ${
+            checked ? "bg-navy text-white" : "bg-white ring-1 ring-navy/25"
+          }`}
+        >
+          {checked && <Check size={11} strokeWidth={3} />}
+        </span>
+      )}
       <span className="min-w-0 flex-1">
         <span className={`flex items-center justify-between gap-2 leading-snug ${checked ? "font-medium" : ""}`}>
           {label}

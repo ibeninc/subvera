@@ -2,10 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, CloudUpload, LoaderCircle, Play, X } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { ArrowRight, CloudUpload, Info, LoaderCircle, Play, X } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { toggle, useApp } from "@/components/app/AppContext";
 import { Group, OptionTile, Section, Select, WizardStepper } from "@/components/app/form";
+import {
+  EQUIPMENT_SETS,
+  alwaysCheckedLine,
+  documentNoun,
+  groupHint,
+  groupMissing,
+  groupTitle,
+  sentenceCase,
+  stepHeading,
+  variantCopy,
+} from "./scopeCopy";
 import { FileTile, PageIntro, SearchField, gutter } from "@/components/app/kit";
 import { appButton, shortDate, surface } from "@/components/app/ui";
 import { ApiError, api } from "@/lib/api";
@@ -17,22 +28,18 @@ import {
   type DocumentCategory,
   type DocumentTypeInfo,
   type MetadataGroup,
+  type MetadataOption,
   type Standard,
 } from "@/lib/data";
 
 /** The spec's upload limit. The server checks it too, along with the 100-page limit. */
 const MAX_BYTES = 100 * 1024 * 1024;
 
-/** The question each screen asks, by step title. */
-const headings: Record<string, { title: string; sub: string }> = {
-  Document: { title: "What kind of document is it?", sub: "This decides which requirements apply, so the review only checks what’s relevant." },
-  "Umbilical scope": { title: "Which umbilical does it cover?", sub: "Pick everything the document describes. You can choose more than one in each group." },
-  "Project phase": { title: "Which project phases does it cover?", sub: "Pick the phases the document deals with." },
-  "Analysis scope": { title: "Which analyses does it cover?", sub: "Pick each analysis the document reports on." },
-  "Termination and ancillary scope": { title: "Which terminations and ancillaries does it cover?", sub: "Pick each item the document describes." },
-  "Installation scope": { title: "Which installation activities does it cover?", sub: "Pick each activity the document describes." },
-  "Standards and upload": { title: "Pick the standards and add the file", sub: "Choose what to check against, then upload the PDF." },
-};
+/** The first and last screens' headings. The scope steps' come from scopeCopy.stepHeading (GSC Rev03 screens). */
+const DOCUMENT_HEADING = { title: "Select the document category and type", sub: "Subvera checks the requirements that apply to this type of document." };
+const UPLOAD_HEADING = { title: "Pick the standards and add the file", sub: "Choose what to check against, then upload the PDF." };
+/** Hidden groups with this many always-checked values get an info line on the last scope step (Component ITP). */
+const HIDDEN_INFO_MIN = 3;
 
 /*
  * The document types and their options come from the controlled metadata on the server
@@ -81,6 +88,8 @@ function Wizard() {
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
+  // Next looks inactive until the step is complete, but can still be clicked: a click shows what's missing in red (GSC Rev03).
+  const [attempted, setAttempted] = useState(false);
   const top = useRef<HTMLDivElement>(null);
   // Clear the draft only once the wizard has gone, so it doesn't flash empty while navigating away.
   const started = useRef(false);
@@ -114,31 +123,44 @@ function Wizard() {
         ? stepComplete(scope.groups, draft.selections)
         : ticked > 0 && Boolean(draft.file) && !existing && !busy);
 
+  const emptyGroup = scope?.groups.find((g) => g.required && !(draft.selections[g.key] ?? []).length);
   const missing = !draft.docType
     ? draft.category
-      ? "Pick a document type to continue."
-      : "Pick a category and a type to continue."
+      ? "Select a document type to continue"
+      : "Select a category and a type to continue"
     : !info
-      ? "Loading the options for this document type."
+      ? "Loading the options for this document type"
       : step === 0
-      ? info.canStart
-        ? "Pick a category and a type to continue."
-        : "This document type can’t be reviewed yet."
-      : scope
-        ? "Pick at least one option in each required group."
-        : !draft.file
-          ? "Add the PDF to continue."
-          : existing
-            ? "This revision has already been reviewed."
-            : "Pick at least one standard.";
+        ? info.canStart
+          ? "Select a category and a type to continue"
+          : "This document type can’t be reviewed yet"
+        : scope
+          ? emptyGroup
+            ? groupMissing(emptyGroup)
+            : ""
+          : !draft.file
+            ? "Add the PDF to continue"
+            : existing
+              ? "This revision has already been reviewed"
+              : "Tick at least one standard to continue";
+  // On the first screen the hint waits for a click, as in the client's mockup; later steps show it straight away.
+  const showMissing = !canContinue && !busy && Boolean(missing) && (step > 0 || attempted);
+
+  // Groups with nothing to pick but several values that are always checked are named on the last scope step.
+  const hiddenChecked =
+    scope && scope === scopeSteps[scopeSteps.length - 1]
+      ? (info?.groups ?? []).filter((g) => g.options.length === 0 && g.alwaysChecked.length >= HIDDEN_INFO_MIN)
+      : [];
 
   function go(to: number) {
     setStep(to);
     setProblems([]);
+    setAttempted(false);
     top.current?.scrollIntoView({ block: "start" });
   }
 
   async function next() {
+    if (!canContinue) return setAttempted(true);
     if (step < uploadStep) return go(step + 1);
     setBusy(true);
     setProblems([]);
@@ -152,7 +174,7 @@ function Wizard() {
     }
   }
 
-  const h = headings[steps[step]];
+  const h = step === 0 ? DOCUMENT_HEADING : scope && info ? stepHeading(scope, documentNoun(info.tag, info.label)) : UPLOAD_HEADING;
   const nextLabel = step < uploadStep ? `Next: ${steps[step + 1].toLowerCase()}` : "Start review";
 
   return (
@@ -167,7 +189,7 @@ function Wizard() {
           </>
         }
         title="Start a new review"
-        summary="Tell us about the document so Subvera only checks the requirements that apply."
+        summary="Describe the document, choose the standards and upload it for review."
       />
 
       <div className={`max-w-[920px] pt-9 max-md:pt-7 ${gutter}`}>
@@ -184,7 +206,7 @@ function Wizard() {
           ) : (
             <>
               {step === 0 && <DocumentStep categories={categories} info={info} />}
-              {scope && <GroupsStep title={scope.title} groups={scope.groups} />}
+              {scope && <GroupsStep groups={scope.groups} hidden={hiddenChecked} attempted={attempted} />}
               {step === uploadStep && <UploadStep />}
             </>
           )}
@@ -214,18 +236,28 @@ function Wizard() {
       {/* Action bar stays in reach at the bottom of the screen while you work through a long step */}
       <div className="sticky bottom-0 z-20 mt-10 border-t border-hairline bg-white/90 backdrop-blur-md">
         <div className={`flex max-w-[920px] items-center justify-between gap-4 py-3.5 ${gutter}`}>
-          {step === 0 ? (
-            <Link href="/reviews" className={appButton("ghost", "h-9 px-3.5")}>
-              Cancel
-            </Link>
-          ) : (
-            <button type="button" onClick={() => go(step - 1)} disabled={busy} className={appButton("outline", "h-9 px-3.5")}>
-              <ArrowLeft size={15} /> Back
-            </button>
-          )}
-          <div className="flex min-w-0 items-center gap-4">
-            {!canContinue && !busy && <span className="truncate text-[13px] text-fg-subtle max-sm:hidden">{missing}</span>}
-            <button type="button" onClick={next} disabled={!canContinue} aria-busy={busy} className={appButton("primary", "h-9 px-3.5")}>
+          <Link href="/reviews" className={appButton("ghost", "h-9 px-3.5")}>
+            Cancel
+          </Link>
+          <div className="flex min-w-0 items-center gap-3">
+            {showMissing && (
+              <span role="status" className="truncate text-[13px] text-fg-subtle max-sm:hidden">
+                {missing}
+              </span>
+            )}
+            {step > 0 && (
+              <button type="button" onClick={() => go(step - 1)} disabled={busy} className={appButton("outline", "h-9 px-3.5")}>
+                Back
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={next}
+              disabled={busy}
+              aria-disabled={!canContinue}
+              aria-busy={busy}
+              className={canContinue || busy ? appButton("primary", "h-9 px-3.5") : `${appButton("primary", "h-9 px-3.5")} !bg-navy/[0.08] !text-fg-muted !shadow-none`}
+            >
               {step === uploadStep && (busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Play size={14} />)}
               {busy ? "Uploading" : nextLabel}
               {step < uploadStep && <ArrowRight size={15} />}
@@ -251,13 +283,13 @@ function DocumentStep({ categories, info }: { categories: DocumentCategory[]; in
   }
 
   return (
-    <Section title="Document" subtitle="How would you classify it?">
+    <div className={`px-6 py-6 max-md:px-4 ${surface}`}>
       <div className="grid gap-4 md:grid-cols-2">
         <Select
           label="Document category"
-          hint="The broad area the document belongs to"
+          hint="For example, calculation, procedure or design report"
           value={category?.label ?? ""}
-          placeholder="Choose a category"
+          placeholder="Select a category…"
           options={categories.map((c) => c.label)}
           onChange={(label) => {
             const next = categories.find((c) => c.label === label)!;
@@ -279,7 +311,7 @@ function DocumentStep({ categories, info }: { categories: DocumentCategory[]; in
           <span className="font-medium text-navy">This document type can&rsquo;t be reviewed yet.</span> {info.blockedReason}
         </p>
       )}
-    </Section>
+    </div>
   );
 }
 
@@ -300,34 +332,152 @@ function StandardTile({ standard: s }: { standard: Standard }) {
   );
 }
 
-/** The groups for one scope step: only those with options. The rest of the scope is added by the server. */
-function GroupsStep({ title, groups }: { title: string; groups: MetadataGroup[] }) {
+/** The groups for one scope step, on one card: only those with options. The rest of the scope is added by the server. */
+function GroupsStep({ groups, hidden, attempted }: { groups: MetadataGroup[]; hidden: MetadataGroup[]; attempted: boolean }) {
   return (
-    <Section title={title}>
+    <div className={`divide-y divide-hairline px-6 max-md:px-4 ${surface}`}>
       {groups.map((g) => (
-        <MetadataOptions key={g.key} group={g} />
+        <div key={g.key} className="py-6">
+          {g.single ? <SingleOptions group={g} attempted={attempted} /> : <MetadataOptions group={g} attempted={attempted} />}
+        </div>
       ))}
-    </Section>
+      {hidden.length > 0 && (
+        <div className="flex flex-col gap-2 py-5">
+          {hidden.map((g) => (
+            <InfoLine key={g.key} labels={g.alwaysChecked} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
-function MetadataOptions({ group }: { group: MetadataGroup }) {
+/** "Umbilical load-out is always checked, so it is not listed." */
+function InfoLine({ labels }: { labels: string[] }) {
+  return (
+    <p className="flex items-start gap-2 rounded-[10px] bg-mist/70 px-4 py-2.5 text-[13px] leading-relaxed text-fg-muted">
+      <Info size={14} className="mt-[3px] shrink-0" aria-hidden />
+      {alwaysCheckedLine(labels)}
+    </p>
+  );
+}
+
+/** Title, hint and counter. The hint and counter turn red once Next was clicked with nothing ticked. */
+function GroupHeader({ group, count, invalid, aside }: { group: MetadataGroup; count?: number; invalid: boolean; aside?: ReactNode }) {
+  const tone = invalid ? "text-high-fg" : "text-fg-subtle";
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        <legend className="text-[14px] font-semibold">{groupTitle(group)}</legend>
+        <p className={`mt-0.5 text-[13px] ${tone}`}>{groupHint(group)}</p>
+      </div>
+      {count !== undefined && (
+        <div className="flex shrink-0 items-center gap-4 text-[13px]">
+          <span className={tone} aria-live="polite">
+            {count} of {group.options.length} selected
+          </span>
+          {aside}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const tileGrid = "grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3";
+
+function MetadataOptions({ group, attempted }: { group: MetadataGroup; attempted: boolean }) {
   const { draft, updateDraft } = useApp();
   const picked = draft.selections[group.key] ?? [];
-  // The server adds the tags that aren't options (ALL_* and the fixed ones), so those requirements are always checked.
-  const hint = group.required ? "Pick at least one." : "Optional. Pick any that apply.";
+  const set = (tags: string[]) => updateDraft({ selections: { ...draft.selections, [group.key]: tags } });
+  const all = group.options.map((o) => o.tag);
+  const allPicked = all.every((t) => picked.includes(t));
+  // Dynamic or static is a real choice, so it has no Select all (GSC Rev03 screens).
+  const selectAll =
+    group.key !== "umbilical_type" && group.options.length > 1 ? (
+      <button type="button" onClick={() => set(allPicked ? [] : all)} className="font-semibold text-navy underline underline-offset-4 hover:no-underline">
+        {allPicked ? "Clear all" : "Select all"}
+      </button>
+    ) : undefined;
+
+  const tile = (o: MetadataOption) => (
+    <OptionTile key={o.tag} label={sentenceCase(o.label)} checked={picked.includes(o.tag)} onChange={() => set(toggle(picked, o.tag))} />
+  );
+  // The 25 pieces of equipment are easier to scan in the screens' five sets.
+  const sets =
+    group.key === "ancillary_scope"
+      ? [
+          ...EQUIPMENT_SETS.map((s) => ({ title: s.title, options: s.tags.flatMap((t) => group.options.filter((o) => o.tag === t)) })),
+          { title: "Other equipment", options: group.options.filter((o) => !EQUIPMENT_SETS.some((s) => s.tags.includes(o.tag))) },
+        ].filter((s) => s.options.length > 0)
+      : null;
 
   return (
-    <Group title={group.label} hint={hint}>
-      {group.options.map((o) => (
-        <OptionTile
-          key={o.tag}
-          label={o.label}
-          checked={picked.includes(o.tag)}
-          onChange={() => updateDraft({ selections: { ...draft.selections, [group.key]: toggle(picked, o.tag) } })}
-        />
-      ))}
-    </Group>
+    <fieldset>
+      <GroupHeader group={group} count={picked.length} invalid={attempted && group.required && picked.length === 0} aside={selectAll} />
+      {sets ? (
+        sets.map((s) => (
+          <div key={s.title} className="mt-4">
+            <p className="mb-2.5 text-[13px] font-semibold text-fg-muted">{s.title}</p>
+            <div className={tileGrid}>{s.options.map(tile)}</div>
+          </div>
+        ))
+      ) : (
+        <div className={`mt-3.5 ${tileGrid}`}>{group.options.map(tile)}</div>
+      )}
+      {group.alwaysChecked.length > 0 && (
+        <div className="mt-4">
+          <InfoLine labels={group.alwaysChecked} />
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+/**
+ * A Component document's one component (radio buttons). Steel tubes then asks uncoated, coated or both: the
+ * server sends Steel Tubes (Coated) as a variant of Steel Tubes. One of them always stays ticked.
+ */
+function SingleOptions({ group, attempted }: { group: MetadataGroup; attempted: boolean }) {
+  const { draft, updateDraft } = useApp();
+  const picked = draft.selections[group.key] ?? [];
+  const set = (tags: string[]) => updateDraft({ selections: { ...draft.selections, [group.key]: tags } });
+  const baseOf = (tag: string) => group.options.find((o) => o.tag === tag)?.variantOf ?? tag;
+  const chosen = picked.length ? baseOf(picked[0]) : "";
+  const bases = group.options.filter((o) => !o.variantOf);
+  const variants = group.options.filter((o) => o.variantOf === chosen);
+  const base = bases.find((o) => o.tag === chosen);
+  const copy = base && variants.length ? variantCopy(base.label, variants.map((v) => v.label)) : null;
+  const tickVariant = (tag: string) => {
+    const next = toggle(picked, tag);
+    if (next.length) set(group.options.map((o) => o.tag).filter((t) => next.includes(t)));
+  };
+
+  return (
+    <fieldset>
+      <GroupHeader group={group} invalid={attempted && picked.length === 0} />
+      <div className={`mt-3.5 ${tileGrid}`}>
+        {bases.map((o) => (
+          <OptionTile key={o.tag} radio={group.key} label={sentenceCase(o.label)} checked={chosen === o.tag} onChange={() => set([o.tag])} />
+        ))}
+      </div>
+      {base && copy && (
+        <fieldset className="mt-4 rounded-[12px] bg-mist/70 px-5 py-4">
+          <legend className="float-left w-full text-[14px] font-semibold">{copy.title}</legend>
+          <p className="clear-both mt-0.5 text-[13px] text-fg-subtle">{copy.hint}</p>
+          <div className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+            <OptionTile label={copy.plain} checked={picked.includes(base.tag)} onChange={() => tickVariant(base.tag)} />
+            {variants.map((v, i) => (
+              <OptionTile key={v.tag} label={copy.qualifiers[i]} checked={picked.includes(v.tag)} onChange={() => tickVariant(v.tag)} />
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {group.alwaysChecked.length > 0 && (
+        <div className="mt-4">
+          <InfoLine labels={group.alwaysChecked} />
+        </div>
+      )}
+    </fieldset>
   );
 }
 
