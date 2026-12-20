@@ -210,11 +210,19 @@ function Sidebar({ pathname = "", onNavigate, brand }: { pathname?: string; onNa
       <div className="mt-auto flex flex-col gap-3">
         <p className="px-2.5 text-[12px] leading-[1.5] text-fg-subtle">Subvera flags issues for your engineers to judge. It doesn&rsquo;t certify compliance.</p>
         <div className="flex items-center gap-2.5 border-t border-navy/[0.07] px-1.5 pt-3">
-          <Avatar person={me} size={28} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] leading-tight font-medium">{me.name}</span>
-            <span className="block truncate text-[11px] leading-tight text-fg-subtle">{me.jobTitle}</span>
-          </span>
+          <Link
+            href="/account"
+            onClick={onNavigate}
+            title="Your account"
+            aria-current={is("/account") ? "page" : undefined}
+            className="-my-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-[8px] px-1 py-1 transition-colors hover:bg-navy/[0.05]"
+          >
+            <Avatar person={me} size={28} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] leading-tight font-medium">{me.name}</span>
+              <span className="block truncate text-[11px] leading-tight text-fg-subtle">{me.jobTitle}</span>
+            </span>
+          </Link>
           <button
             type="button"
             onClick={signOut}

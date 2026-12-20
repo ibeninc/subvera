@@ -304,6 +304,8 @@ export type Person = {
   role: "admin" | "engineer";
   /** Subvera staff who manage the tagging and check-lists every organisation shares. */
   superadmin: boolean;
+  /** Whether sign-in asks for a code from an authenticator app. Only sent for the signed-in user. */
+  otpEnabled?: boolean;
 };
 
 /* ---------- Tagging releases (super admin) ---------- */
